@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Local data server for the OBS stream overlay.
 
-Serves overlay.html and a single /data.json that merges:
-  - USGS 11120000 (Atascadero Creek nr Goleta) gage height + discharge
-  - Ecowitt weather station sensors read from Home Assistant
+Serves overlay.html, preview.html, sun.js, a camera snapshot, and one /data.json
+that merges:
+  - USGS 11120000 (Atascadero Creek nr Goleta) gauge height
+  - Ecowitt weather station sensors and the camera's day/night state from Home Assistant
 
 Keeps the HA token out of the browser source and sidesteps CORS.
 Stdlib only, no dependencies.
@@ -16,7 +17,6 @@ import os
 import sys
 import threading
 import time
-import urllib.error
 import urllib.request
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -55,18 +55,16 @@ HA_TTL = 60
 # Overlay key -> HA friendly_name. Matched by name so you don't need entity IDs.
 WEATHER_SENSORS = {
   'temp': 'Ecowitt Weather Station Outdoor Temperature',
-  'humidity': 'Ecowitt Weather Station Humidity',
   'rain_rate': 'Ecowitt Weather Station Rain Rate Piezo',
-  'rain_hour': 'Ecowitt Weather Station Hourly Rain Piezo',
   'rain_event': 'Ecowitt Weather Station Event Rain Piezo',
-  'rain_day': 'Ecowitt Weather Station Daily Rain Piezo',
-  'rain_24h': 'Ecowitt Weather Station 24h Rain Piezo',
   'wind': 'Ecowitt Weather Station Wind Speed',
   'gust': 'Ecowitt Weather Station Wind Gust',
-  'wind_dir': 'Ecowitt Weather Station Wind Direction',
-  'pressure': 'Ecowitt Weather Station Relative Pressure',
   'gust_max': 'Ecowitt Weather Station Max Daily Wind Gust',
 }
+
+# Graphed sensors and how to squash each 10-min bucket: peak rate, latest total.
+HISTORY_SENSORS = {'rain_rate': 'max', 'rain_event': 'last'}
+BUCKET_SECS = 600
 
 USGS_NO_DATA = -999999.0
 STATION_PREFIX = 'Ecowitt Weather Station'
@@ -77,6 +75,8 @@ CAMERA_ENTITY = os.environ.get('CAMERA_ENTITY', 'camera.creek_camera')
 _cache = {}
 _lock = threading.Lock()
 CACHE_FILE = ROOT / '.cache' / 'last_good.json'
+# Bump when the shape of cached data changes, so an old file is ignored instead of served.
+CACHE_VERSION = 2
 
 
 def load_saved_cache():
@@ -89,14 +89,17 @@ def load_saved_cache():
   except (OSError, ValueError) as e:
     log(f'ignoring unreadable {CACHE_FILE.name}: {e}')
     return
+  if saved.get('version') != CACHE_VERSION:
+    log(f'ignoring {CACHE_FILE.name} from an older version')
+    return
   with _lock:
-    _cache.update(saved)
-  log('restored last good data for: ' + ', '.join(saved))
+    _cache.update(saved['entries'])
+  log('restored last good data for: ' + ', '.join(saved['entries']))
 
 
 def save_cache():
   with _lock:
-    snapshot = json.dumps(_cache)
+    snapshot = json.dumps({'version': CACHE_VERSION, 'entries': _cache})
   try:
     CACHE_FILE.parent.mkdir(exist_ok=True)
     tmp = CACHE_FILE.with_suffix('.tmp')
@@ -110,10 +113,28 @@ def log(*args):
   print(time.strftime('%H:%M:%S'), *args, file=sys.stderr, flush=True)
 
 
-def fetch_json(url, headers=None, timeout=15):
+def fetch(url, headers=None, timeout=15):
+  """(body bytes, content type)."""
   req = urllib.request.Request(url, headers={'User-Agent': 'stream-gauge-overlay/1.0', **(headers or {})})
   with urllib.request.urlopen(req, timeout=timeout) as resp:
-    return json.load(resp)
+    return resp.read(), resp.headers.get('Content-Type', '')
+
+
+def fetch_json(url, headers=None, timeout=15):
+  return json.loads(fetch(url, headers, timeout)[0])
+
+
+def ha_headers():
+  return {'Authorization': f'Bearer {HA_TOKEN}'}
+
+
+def point(t, value):
+  """A {'t', 'v'} reading, or None for blanks and the USGS no-data marker."""
+  try:
+    v = float(value)
+  except (TypeError, ValueError):
+    return None
+  return None if v == USGS_NO_DATA else {'t': t, 'v': v}
 
 
 def cached(key, ttl, fn):
@@ -137,59 +158,28 @@ def cached(key, ttl, fn):
     return {'error': str(e)}, None, retry
 
 
-def parse_series(ts):
-  points = []
-  for v in ts['values'][0]['value']:
-    try:
-      val = float(v['value'])
-    except (TypeError, ValueError):
-      continue
-    if val == USGS_NO_DATA:
-      continue
-    points.append({'t': v['dateTime'], 'v': val})
-  return points
-
-
 def load_usgs_ogc():
   """USGS Water Data OGC API: newer, faster, and posts readings sooner than the legacy service."""
   url = (
     'https://api.waterdata.usgs.gov/ogcapi/v1/collections/continuous/items'
-    f'?monitoring_location_id=USGS-{USGS_SITE}&parameter_code=00065,00060&time=P1D&f=json&limit=2000'
+    f'?monitoring_location_id=USGS-{USGS_SITE}&parameter_code=00065&time=P1D&f=json&limit=1000'
   )
   raw = fetch_json(url, timeout=20)
-  out = {'site': USGS_SITE, 'source': 'ogc', 'stage': [], 'flow': []}
-  for f in raw.get('features', []):
-    p = f.get('properties', {})
-    key = {'00065': 'stage', '00060': 'flow'}.get(p.get('parameter_code'))
-    if not key or p.get('value') is None:
-      continue
-    try:
-      val = float(p['value'])
-    except (TypeError, ValueError):
-      continue
-    if val == USGS_NO_DATA:
-      continue
-    out[key].append({'t': p['time'], 'v': val})
-  if not out['stage']:
+  props = (f.get('properties', {}) for f in raw.get('features', []))
+  stage = sorted(filter(None, (point(p.get('time'), p.get('value')) for p in props)), key=lambda r: r['t'])
+  if not stage:
     raise RuntimeError('OGC API returned no gauge height readings')
-  for key in ('stage', 'flow'):
-    out[key].sort(key=lambda r: r['t'])
-  return out
+  return {'source': 'ogc', 'stage': stage}
 
 
 def load_usgs_legacy():
   url = (
     'https://waterservices.usgs.gov/nwis/iv/'
-    f'?sites={USGS_SITE}&parameterCd=00065,00060&period=PT24H&format=json'
+    f'?sites={USGS_SITE}&parameterCd=00065&period=PT24H&format=json'
   )
-  raw = fetch_json(url, timeout=20)
-  out = {'site': USGS_SITE, 'source': 'legacy', 'stage': [], 'flow': []}
-  for ts in raw['value']['timeSeries']:
-    code = ts['variable']['variableCode'][0]['value']
-    key = 'stage' if code == '00065' else 'flow' if code == '00060' else None
-    if key:
-      out[key] = parse_series(ts)
-  return out
+  series = fetch_json(url, timeout=20)['value']['timeSeries']
+  values = series[0]['values'][0]['value'] if series else []
+  return {'source': 'legacy', 'stage': list(filter(None, (point(v['dateTime'], v['value']) for v in values)))}
 
 
 def load_usgs():
@@ -203,19 +193,12 @@ def load_usgs():
 def load_weather():
   if not HA_TOKEN:
     raise RuntimeError('HA_TOKEN not set')
-  states = fetch_json(f'{HA_URL}/api/states', headers={'Authorization': f'Bearer {HA_TOKEN}'})
+  states = fetch_json(f'{HA_URL}/api/states', headers=ha_headers())
   by_name = {s['attributes'].get('friendly_name', ''): s for s in states}
   out = {}
   for key, name in WEATHER_SENSORS.items():
-    s = by_name.get(name)
-    if not s:
-      out[key] = None
-      continue
-    try:
-      val = float(s['state'])
-    except (TypeError, ValueError):
-      val = None
-    out[key] = {'v': val, 'unit': s['attributes'].get('unit_of_measurement', ''), 't': s.get('last_updated')}
+    p = point(None, by_name[name]['state']) if name in by_name else None
+    out[key] = p and p['v']
   # When the station last reported anything. HA bumps last_reported on every update,
   # even when the value is unchanged, so this catches a station that went quiet.
   reported = [
@@ -250,8 +233,8 @@ def load_weather():
   if t:
     try:
       vals = [v for _, v in fetch_history_rows(t['entity_id'], local_midnight())]
-      if out['temp'] and out['temp']['v'] is not None:
-        vals.append(out['temp']['v'])
+      if out['temp'] is not None:
+        vals.append(out['temp'])
       if vals:
         out['temp_low'], out['temp_high'] = min(vals), max(vals)
     except Exception as e:
@@ -264,11 +247,6 @@ def local_midnight():
   return time.mktime((now.tm_year, now.tm_mon, now.tm_mday, 0, 0, 0, 0, 0, -1))
 
 
-# Graphed sensors and how to squash each 10-min bucket: peak rate, latest total.
-HISTORY_SENSORS = {'rain_rate': 'max', 'rain_event': 'last'}
-BUCKET_SECS = 600
-
-
 def fetch_history_rows(entity_id, since):
   """[(epoch, value)] for one HA entity since an epoch time, numeric states only."""
   start = time.strftime('%Y-%m-%dT%H:%M:%S+00:00', time.gmtime(since))
@@ -276,7 +254,7 @@ def fetch_history_rows(entity_id, since):
     f'{HA_URL}/api/history/period/{start}'
     f'?filter_entity_id={entity_id}&minimal_response&no_attributes'
   )
-  raw = fetch_json(url, headers={'Authorization': f'Bearer {HA_TOKEN}'}, timeout=20)
+  raw = fetch_json(url, headers=ha_headers(), timeout=20)
   out = []
   for r in raw[0] if raw else []:
     try:
@@ -311,9 +289,7 @@ def load_history(entity_id, how):
 
 STATIC = {
   '/': ('overlay.html', 'text/html; charset=utf-8'),
-  '/overlay.html': ('overlay.html', 'text/html; charset=utf-8'),
   '/preview': ('preview.html', 'text/html; charset=utf-8'),
-  '/preview.html': ('preview.html', 'text/html; charset=utf-8'),
   '/sun.js': ('sun.js', 'text/javascript; charset=utf-8'),
 }
 
@@ -323,7 +299,6 @@ class Handler(BaseHTTPRequestHandler):
     self.send_response(code)
     self.send_header('Content-Type', ctype)
     self.send_header('Cache-Control', 'no-store')
-    self.send_header('Access-Control-Allow-Origin', '*')
     self.end_headers()
     self.wfile.write(body)
 
@@ -338,12 +313,8 @@ class Handler(BaseHTTPRequestHandler):
     elif path == '/snapshot.jpg':
       # Current camera frame via HA, for the preview page's backdrop.
       try:
-        req = urllib.request.Request(
-          f'{HA_URL}/api/camera_proxy/{CAMERA_ENTITY}',
-          headers={'Authorization': f'Bearer {HA_TOKEN}'},
-        )
-        with urllib.request.urlopen(req, timeout=15) as resp:
-          self._send(200, resp.read(), resp.headers.get('Content-Type', 'image/jpeg'))
+        body, ctype = fetch(f'{HA_URL}/api/camera_proxy/{CAMERA_ENTITY}', ha_headers())
+        self._send(200, body, ctype or 'image/jpeg')
       except Exception as e:
         log(f'snapshot failed: {e}')
         self._send(502, str(e).encode(), 'text/plain')
@@ -355,7 +326,6 @@ class Handler(BaseHTTPRequestHandler):
         'weather': weather,
         'fetched': {'gauge': gauge_at, 'weather': weather_at},
         'next': {'gauge': gauge_next, 'weather': weather_next},
-        'now': time.time(),
       }
       self._send(200, json.dumps(body).encode(), 'application/json')
     else:

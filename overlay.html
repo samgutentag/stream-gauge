@@ -50,7 +50,6 @@
     --down: #0f7a58;
     --warn: #c62828;
   }
-  .bar, .bar * { transition: background-color 2s, color 2s, border-color 2s; }
   html, body {
     margin: 0;
     width: 1920px;
@@ -71,25 +70,24 @@
     padding: 16px 22px 12px;
     box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
   }
-  .bar, .bar * { white-space: nowrap; }
+  .bar, .bar * { white-space: nowrap; transition: background-color 2s, color 2s, border-color 2s; }
   .main { display: flex; gap: 22px; align-items: stretch; }
   .divider { width: 1px; background: var(--edge); flex: none; }
 
-  /* Fixed shares of the bar, so changing values never move a tile. */
+  /* Fixed shares of the bar, so changing values never move a cell. */
   .cell { min-width: 0; }
   .cell.gauge { flex: 2.2 1 0; }
   .cell.rain { flex: 1 1 0; }
-  .cell.small { flex: none; }
   /* Cells without a chart center their content both ways. */
   .cell.small {
+    flex: none;
+    width: 190px;
     display: flex;
     flex-direction: column;
     justify-content: center;
     align-items: center;
     text-align: center;
   }
-  .cell.temp { width: 190px; }
-  .cell.wind { width: 190px; }
 
   .label {
     font-size: 18px;
@@ -115,8 +113,6 @@
   .cell.rain .big { color: var(--rain); }
 
   .gauge-row { display: flex; align-items: center; gap: 22px; }
-  /* Trend arrow: points up, down, or right (steady); color matches direction. */
-  .gauge-side { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
   /* Trend pill: arrow + "Level rising 0.12 ft/hr", tinted by direction. */
   .trend {
     --c: var(--dim);
@@ -148,8 +144,6 @@
   #wind { min-width: 2ch; }
 
   .footer {
-    display: flex;
-    justify-content: space-between;
     font-size: 20px;
     color: var(--dim);
     margin-top: 10px;
@@ -183,11 +177,9 @@
       <div class="label"><svg class="icon" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 4.8 C2.98 5.58 3.76 5.84 4.8 5.84 C7.14 5.84 7.14 3.76 9.48 3.76 C11.82 3.76 11.82 5.84 14.16 5.84 C15.46 5.84 15.98 3.76 17.8 3.76 M2.2 10 C2.98 10.78 3.76 11.04 4.8 11.04 C7.14 11.04 7.14 8.96 9.48 8.96 C11.82 8.96 11.82 11.04 14.16 11.04 C15.46 11.04 15.98 8.96 17.8 8.96 M2.2 15.2 C2.98 15.98 3.76 16.24 4.8 16.24 C7.14 16.24 7.14 14.16 9.48 14.16 C11.82 14.16 11.82 16.24 14.16 16.24 C15.46 16.24 15.98 14.16 17.8 14.16"/></svg>Downstream gauge</div>
       <div class="gauge-row">
         <div class="big"><span id="rise">--</span><span class="unit">ft</span></div>
-        <div class="gauge-side">
-          <div id="trend" class="trend unknown">
-            <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 4 L36 22 H26 V36 H14 V22 H4 Z"/></svg>
-            <span id="trend-text">Level --</span>
-          </div>
+        <div id="trend" class="trend unknown">
+          <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 4 L36 22 H26 V36 H14 V22 H4 Z"/></svg>
+          <span id="trend-text">Level --</span>
         </div>
       </div>
       <svg class="chart" id="chart-gauge" aria-label="Gauge height, last 24 hours"></svg>
@@ -215,9 +207,7 @@
       <div class="minor">gust <span id="gust">--</span> · max <span id="gust_max">--</span></div>
     </div>
   </div>
-  <div class="footer">
-    <div><span class="pulse" id="pulse"></span>updated at <span id="updated">--</span> · next refresh in <span id="next">--</span><span id="warn" class="stale"></span></div>
-  </div>
+  <div class="footer"><span class="pulse" id="pulse"></span>updated at <span id="updated">--</span> · next refresh in <span id="next">--</span><span id="warn" class="stale"></span></div>
 </div>
 
 <script src="/sun.js"></script>
@@ -307,18 +297,12 @@
   }
 
   const renderWeather = (w) => {
-    const digits = { temp: 1, wind: 0, rain_rate: 2, rain_event: 2 }
-    for (const k of Object.keys(digits)) {
-      $(k).textContent = fmt(w && w[k] ? w[k].v : null, digits[k])
-    }
-    const age = w && w.reported ? ageMinutes(w.reported) : null
+    const digits = { temp: 1, wind: 0, rain_rate: 2, rain_event: 2, temp_low: 0, temp_high: 0, gust: 0, gust_max: 0 }
+    for (const [k, d] of Object.entries(digits)) $(k).textContent = fmt(w?.[k], d)
+    const age = w?.reported ? ageMinutes(w.reported) : null
     markOld(['.cell.rain', '.cell.temp', '.cell.wind'], age, STALE_MIN.weather)
     wxWarn = age != null && age > STALE_MIN.weather ? ` · weather data ${ageText(age)} old` : ''
-    $('temp_low').textContent = fmt(w ? w.temp_low : null, 0)
-    $('temp_high').textContent = fmt(w ? w.temp_high : null, 0)
-    $('gust').textContent = fmt(w && w.gust ? w.gust.v : null, 0)
-    $('gust_max').textContent = fmt(w && w.gust_max ? w.gust_max.v : null, 0)
-    const hist = (w && w.history) || {}
+    const hist = w?.history || {}
     drawChart('chart-rate', hist.rain_rate, { color: '--rain', zero: true, minSpan: 0.1 })
     drawChart('chart-storm', hist.rain_event, { color: '--rain', zero: true, minSpan: 0.25 })
   }
@@ -326,11 +310,10 @@
   // One shared refresh: "updated at" is the newest fetch, countdown is to the next one.
   let nextAt = null
   let lastFetched = null
-  let skewMs = 0
 
   const countdown = () => {
     if (!nextAt) { $('next').textContent = '--'; return }
-    const secs = Math.max(0, Math.ceil((nextAt * 1000 - (Date.now() + skewMs)) / 1000))
+    const secs = Math.max(0, Math.ceil((nextAt * 1000 - Date.now()) / 1000))
     $('next').textContent = secs === 0 ? 'now' : `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`
   }
 
@@ -354,15 +337,14 @@
       const res = await fetch('/data.json', { cache: 'no-store' })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const data = await res.json()
-      if (data.now) skewMs = data.now * 1000 - Date.now()
-      liveCamera = (data.weather && data.weather.camera) || null
+      liveCamera = data.weather?.camera || null
       applyTheme()
       renderGauge(data.gauge)
       renderWeather(data.weather)
-      const f = data.fetched || {}
-      const n = data.next || {}
-      const wxDown = !!(data.weather && data.weather.error)
-      const gaugeDown = !!(data.gauge && data.gauge.error)
+      const f = data.fetched
+      const n = data.next
+      const wxDown = !!data.weather?.error
+      const gaugeDown = !!data.gauge?.error
       const nexts = [n.gauge, n.weather].filter(Boolean)
       setStatus(!wxDown && !gaugeDown,
         Math.max(f.gauge || 0, f.weather || 0) || null,
