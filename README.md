@@ -61,13 +61,39 @@ flowchart LR
 4. **Add a Browser Source in OBS** pointed at `http://localhost:8765/`, 1920 by 1080, above the camera in the source list. After changing `overlay.html`, open the source's properties and click "Refresh cache of current page".
 5. **Open the preview** at `http://localhost:8765/preview`. Add `?t=17:10&camera=night` to jump to a time and camera mode.
 
-## Data
+## What's On Screen
 
-- **Gauge:** USGS 11120000, Atascadero Creek near Goleta. The big number is the height above 4.07 ft, the creek's dry-season level (median gauge height from August to October 2026). The chart's dashed line marks that level.
-- **Trend:** change over the last hour. It counts as steady under 0.02 ft/hr, and shows as "rising fast" over 1 ft/hr.
-- **Storm total:** the Ecowitt's own Event Rain sensor, so the station decides when a storm starts and ends.
-- **Old data:** a cell turns red and fades when its data is older than 30 minutes (gauge) or 15 minutes (weather). USGS posts every 15 minutes, so normal gauge data runs up to about 21 minutes old.
-- **Restarts:** the server saves the last good data to `.cache/last_good.json`, so a restart during an outage still has something to show.
+All charts share the same 24-hour window, ending now, so a spike in rain lines up with the gauge's response.
+
+**Downstream gauge**
+- **Big number:** gauge height above 4.07 ft, the creek's dry-season level (median gauge height from August to October 2026). The gauge is USGS 11120000, Atascadero Creek near Goleta, downstream of the camera, so it can read high while the camera shows a trickle.
+- **Trend pill:** change over the last hour of readings. "Steady" means under 0.02 ft/hr either way, and it turns red as "rising fast" over 1 ft/hr.
+- **Chart:** gauge height over 24 hours. The dashed line is the 4.07 ft dry level.
+- **Timing:** USGS records a reading every 5 minutes and posts them in batches about every 15 minutes, so the newest reading is normally 5 to 21 minutes old.
+
+**Rain rate**
+- **Big number:** current rainfall rate from the station's piezo rain sensor, in inches per hour.
+- **Chart:** the peak rate in each 10-minute block, so short bursts don't disappear between samples.
+
+**Storm total**
+- **Big number:** the station's Event Rain total. The Ecowitt decides when a storm starts and ends; a new event starts after 24 hours with no rain.
+- **Chart:** the running total, sampled every 10 minutes.
+
+**Temperature**
+- **Big number:** current outdoor temperature.
+- **Low and high:** the lowest and highest readings since local midnight.
+
+**Wind**
+- **Big number:** current wind speed as the station reports it.
+- **Gust:** the station's latest gust reading, which updates with every upload (once a minute).
+- **Max:** the highest gust since local midnight. The station resets it at 12:00 AM.
+
+**Footer**
+- **Updated at:** when the server last pulled fresh data from either source.
+- **Next refresh in:** countdown to the next pull. The station uploads to Home Assistant once a minute and the server asks for it every 60 seconds; USGS is checked every 5 minutes.
+- **Old data:** a cell's label turns red and its number fades when its data is older than 30 minutes (gauge) or 15 minutes (weather), and a note appears in the footer. With no note, everything is current.
+
+The server saves the last good data to `.cache/last_good.json`, so a restart during an outage still has something to show.
 
 ## Configuration
 
