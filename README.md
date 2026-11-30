@@ -2,6 +2,39 @@
 
 A data overlay for a live stream of the creek behind my house. It adds the downstream USGS gauge, rain from my backyard weather station, temperature, and wind to the camera feed in OBS, so viewers can see what the water is doing during a storm.
 
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph cloud[Internet]
+    USGS[USGS Water Data API<br/>gauge 11120000]
+    LEGACY[USGS legacy service<br/>fallback]
+  end
+
+  subgraph home[Home network]
+    ECO[Ecowitt station] --> HA[Home Assistant]
+    CAM[Reolink camera] -- day/night state, snapshot --> HA
+  end
+
+  subgraph mac[Streaming Mac]
+    SERVER[server.py<br/>localhost:8765]
+    CACHE[(.cache/last_good.json)]
+    OVERLAY[overlay.html + sun.js<br/>Browser Source]
+    PREVIEW[preview.html<br/>in Chrome]
+    OBS[OBS]
+  end
+
+  USGS -- every 5 min --> SERVER
+  LEGACY -. if the API fails .-> SERVER
+  HA -- states + history, every 60 s --> SERVER
+  SERVER <--> CACHE
+  SERVER -- /data.json, polled every 5 s --> OVERLAY
+  SERVER -- /data.json, /snapshot.jpg --> PREVIEW
+  CAM -- video --> OBS
+  OVERLAY --> OBS
+  OBS -- stream --> YT[YouTube]
+```
+
 ## How It Works
 
 1. **`server.py`** runs locally and serves the overlay plus one `/data.json` endpoint. It pulls the gauge from the [USGS Water Data API][usgs-ogc] (with the legacy service as a fallback) and the weather from [Home Assistant][ha], which already has the Ecowitt station. The HA token stays on the server instead of in OBS.
