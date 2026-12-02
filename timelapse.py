@@ -162,9 +162,9 @@ def main():
 
     result = subprocess.run(
       ['ffmpeg', '-v', 'error', '-nostdin', '-n', '-framerate', str(args.fps), '-i', str(tmp / 'frame%06d.jpg'),
-       '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p',
+       '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,'
+       'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
        '-c:v', 'libx264', '-crf', '18', '-preset', 'medium',
-       '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
        '-movflags', '+faststart', str(output)])
     if result.returncode:
       sys.exit('encoding failed')
