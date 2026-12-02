@@ -118,6 +118,12 @@ Weather sensors are matched by their Home Assistant display names in `WEATHER_SE
 python3 timelapse.py ~/Downloads/reolink --date 20261201 --height 2160
 ```
 
+For a YouTube upload, render in 4K and average a few seconds of footage into each frame. That smooths the water, fades the rain, and compresses better. `--clock` keeps the camera's clock sharp, and `--help` explains the box format.
+
+```
+python3 timelapse.py ~/Downloads/reolink --height 2160 --blend 4 --clock 0:2060:780:100 --crf 14 --preset slow
+```
+
 `--length` sets the total run time instead, and `--height` defaults to 1080. Run `python3 timelapse.py --help` for the rest. Wait for downloads to finish first, because the script can't tell a partial clip from a complete one. It cuts any time with no footage, so the video jumps there.
 
 ## Known Gaps
