@@ -2,6 +2,10 @@
 
 A data overlay for a live stream of the creek behind my house. It adds the downstream USGS gauge, rain from my backyard weather station, temperature, and wind to the camera feed in OBS, so viewers can see what the water is doing during a storm.
 
+![The overlay on the night camera view: gauge +0.91 ft and falling, no rain, 3.65 inches for the storm, 59.7 degrees, wind 3 mph](docs/overlay.jpg)
+
+*The overlay with its readings from 11:30 PM on December 1, 2026, placed on the camera frame from the same moment.*
+
 ## Architecture
 
 ```mermaid
