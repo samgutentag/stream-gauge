@@ -116,6 +116,10 @@ Weather sensors are matched by their Home Assistant display names in `WEATHER_SE
 - The preview tints the current camera frame to suggest each light. It is a rough guide, not what the camera will actually show.
 - USGS gauge readings are provisional and can be revised later.
 
+## License
+
+MIT, see `LICENSE`.
+
 ## Credits
 
 Icons are from [Hairline Icons][hairline] (MIT, see `icons/LICENSE-hairline-icons`).
