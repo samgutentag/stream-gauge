@@ -110,6 +110,16 @@ Environment variables, all optional except `HA_TOKEN`:
 
 Weather sensors are matched by their Home Assistant display names in `WEATHER_SENSORS` in `server.py`. If you rename one in HA, update it there.
 
+## Timelapse
+
+`timelapse.py` turns a folder of Reolink NVR clips into a timelapse, at one minute of video per 24 hours of footage. It needs `ffmpeg` (`brew install ffmpeg`) and reads the times from the clip filenames.
+
+```
+python3 timelapse.py ~/Downloads/reolink --date 20261201 --height 2160
+```
+
+`--length` sets the total run time instead, and `--height` defaults to 1080. Run `python3 timelapse.py --help` for the rest. Wait for downloads to finish first, because the script can't tell a partial clip from a complete one. It cuts any time with no footage, so the video jumps there.
+
 ## Known Gaps
 
 - The sun times use the gauge's coordinates, not the camera's. They are a short walk apart, so the difference is seconds.
