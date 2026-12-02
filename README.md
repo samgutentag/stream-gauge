@@ -6,6 +6,8 @@ A data overlay for a live stream of the creek behind my house. It adds the downs
 
 *The overlay with its readings from 11:30 PM on December 1, 2026, placed on the camera frame from the same moment.*
 
+**Watch:** [48 hours of a storm in 2 minutes][timelapse-video], a 4K timelapse made with [`timelapse.py`](#timelapse).
+
 ## Architecture
 
 ```mermaid
@@ -144,6 +146,7 @@ MIT, see `LICENSE`.
 
 Icons are from [Hairline Icons][hairline] (MIT, see `icons/LICENSE-hairline-icons`).
 
+[timelapse-video]: https://youtu.be/xo4JW2C7AtA
 [usgs-ogc]: https://api.waterdata.usgs.gov/
 [ha]: https://www.home-assistant.io/
 [hairline]: https://hairlineui.com/icons
