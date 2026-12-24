@@ -101,6 +101,10 @@ All charts share the same 24-hour window, ending now, so a spike in rain lines u
 
 The server saves the last good data to `.cache/last_good.json`, so a restart during an outage still has something to show.
 
+## Data Log
+
+Once a minute the server appends the current readings to `.cache/log/YYYY-MM-DD.jsonl`, one JSON object per line, about 0.5 MB a day. It runs whether or not OBS is open, so a storm is recorded even with the stream off. Each line holds the weather values, only the gauge readings that are new since the last line, the fetch times, and a `problems` field when a source failed or served old data. The server itself only keeps 24 hours, so this log is what makes it possible to redraw the overlay for a whole storm later.
+
 ## Configuration
 
 Environment variables, all optional except `HA_TOKEN`:

@@ -287,6 +287,68 @@ def load_history(entity_id, how):
   return out
 
 
+LOG_DIR = ROOT / '.cache' / 'log'
+LOG_SECS = 60
+LOG_FIELDS = (*WEATHER_SENSORS, 'temp_low', 'temp_high', 'camera', 'reported')
+
+
+def epoch(iso):
+  return datetime.fromisoformat(iso.replace('Z', '+00:00')).timestamp()
+
+
+def last_logged_gauge():
+  """Epoch of the newest gauge reading in the newest log file, so a restart doesn't repeat any."""
+  files = sorted(LOG_DIR.glob('*.jsonl'))
+  newest = 0.0
+  if not files:
+    return newest
+  try:
+    lines = files[-1].read_text().splitlines()
+  except OSError as e:
+    log(f'could not read {files[-1].name}: {e}')
+    return newest
+  for line in lines:
+    try:
+      for p in json.loads(line).get('gauge', []):
+        newest = max(newest, epoch(p['t']))
+    except (ValueError, KeyError, TypeError):
+      continue
+  return newest
+
+
+def log_record(gauge, weather, fetched, since):
+  """One log line: the weather now, plus only the gauge readings newer than `since`."""
+  stage = gauge.get('stage') or []
+  new = [p for p in stage if epoch(p['t']) > since]
+  rec = {
+    't': round(time.time()),
+    'gauge': new,
+    'weather': {k: weather[k] for k in LOG_FIELDS if k in weather},
+    'fetched': fetched,
+  }
+  for name, part in (('gauge', gauge), ('weather', weather)):
+    if part.get('stale') or 'error' in part:
+      rec.setdefault('problems', {})[name] = part.get('error', 'stale')
+  return rec, max((epoch(p['t']) for p in new), default=since)
+
+
+def run_logger():
+  """Once a minute, append the current readings to .cache/log/YYYY-MM-DD.jsonl (local date).
+  Runs whether or not OBS is polling, so a storm is recorded even with the stream off."""
+  since = last_logged_gauge()
+  while True:
+    try:
+      gauge, gauge_at, _ = cached('usgs', USGS_TTL, load_usgs)
+      weather, weather_at, _ = cached('ha', HA_TTL, load_weather)
+      rec, since = log_record(gauge, weather, {'gauge': gauge_at, 'weather': weather_at}, since)
+      LOG_DIR.mkdir(parents=True, exist_ok=True)
+      with open(LOG_DIR / f'{time.strftime("%Y-%m-%d")}.jsonl', 'a') as f:
+        f.write(json.dumps(rec, separators=(',', ':')) + '\n')
+    except Exception as e:
+      log(f'data log failed: {e}')
+    time.sleep(LOG_SECS)
+
+
 STATIC = {
   '/': ('overlay.html', 'text/html; charset=utf-8'),
   '/preview': ('preview.html', 'text/html; charset=utf-8'),
@@ -339,5 +401,7 @@ if __name__ == '__main__':
   load_saved_cache()
   if not HA_TOKEN:
     log('warning: HA_TOKEN not set, weather panel will show no data')
+  threading.Thread(target=run_logger, daemon=True).start()
   log(f'overlay: http://localhost:{PORT}/  (HA at {HA_URL}, USGS site {USGS_SITE})')
+  log(f'logging readings every {LOG_SECS}s to {LOG_DIR}')
   ThreadingHTTPServer(('127.0.0.1', PORT), Handler).serve_forever()
