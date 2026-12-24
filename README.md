@@ -132,6 +132,17 @@ python3 timelapse.py ~/Downloads/reolink --height 2160 --blend 4 --clock 0:2060:
 
 `--length` sets the total run time instead, and `--height` defaults to 1080. Run `python3 timelapse.py --help` for the rest. Wait for downloads to finish first, because the script can't tell a partial clip from a complete one. It cuts any time with no footage, so the video jumps there.
 
+## High Water Line
+
+`highwater.py` draws a dashed line where the water peaked, as a transparent SVG plus 1920x1080 and 3840x2160 PNGs in `highwater/`. With no options it redraws the December 1, 2026 peak. It renders the PNGs with headless Chrome.
+
+```
+python3 highwater.py
+python3 highwater.py --label 'High water, Wed Dec 24, 3:10 AM' --path 'M520 440 C700 439 ...'
+```
+
+For the stream, add the 1920x1080 PNG as an Image source in OBS, above the camera and below the overlay. It only lines up while the camera's position and zoom stay the same. `--help` shows how to trace a new mark and how to lay the line over a timelapse with ffmpeg.
+
 ## Known Gaps
 
 - The sun times use the gauge's coordinates, not the camera's. They are a short walk apart, so the difference is seconds.
