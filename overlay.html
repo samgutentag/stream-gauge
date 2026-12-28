@@ -203,7 +203,7 @@
   .alert[hidden] { display: none; }
   .tile.old .label { color: var(--warn); }
   .tile.old .big, .tile.old svg.chart { opacity: 0.4; }
-  /* Layout b: everything in the top bar. ?layout=b picks it; the default is a. */
+  /* Layout b: everything in the top bar. This is the default; ?layout=a picks the lower left tile. */
   :root[data-layout="b"] .cell.gauge { flex: 1.8 1 0; }
   :root[data-layout="b"] .cell.fc { flex: 1.5 1 0; }
   :root[data-layout="b"] .cell.fc .big { color: var(--rain); }
@@ -533,7 +533,7 @@
 
   // Layouts: a puts the forecast in its own tile, lower left. b moves it into the top bar
   // between rain rate and storm total, and stacks temperature and wind.
-  const layout = new URLSearchParams(location.search).get('layout') === 'b' ? 'b' : 'a'
+  const layout = new URLSearchParams(location.search).get('layout') === 'a' ? 'a' : 'b'
   document.documentElement.dataset.layout = layout
   if (layout === 'b') {
     const tile = $('forecast')
