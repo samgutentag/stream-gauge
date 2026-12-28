@@ -203,6 +203,31 @@
   .alert[hidden] { display: none; }
   .tile.old .label { color: var(--warn); }
   .tile.old .big, .tile.old svg.chart { opacity: 0.4; }
+  /* Layout b: everything in the top bar. ?layout=b picks it; the default is a. */
+  :root[data-layout="b"] .cell.gauge { flex: 1.8 1 0; }
+  :root[data-layout="b"] .cell.fc { flex: 1.5 1 0; }
+  :root[data-layout="b"] .cell.fc .big { color: var(--rain); }
+  :root[data-layout="b"] .cell.fc .label { display: flex; align-items: center; gap: 10px; }
+  :root[data-layout="b"] .cell.fc .alert { margin: 0; padding: 1px 8px; font-size: 14px; border-radius: 6px; }
+  :root[data-layout="b"] .cell.fc .fc-row .minor { font-size: 18px; }
+  :root[data-layout="b"] .cell.fc svg.chart.fc { height: 40px; }
+  :root[data-layout="b"] .cell.fc.old .label { color: var(--warn); }
+  :root[data-layout="b"] .cell.fc.old .big, :root[data-layout="b"] .cell.fc.old svg.chart { opacity: 0.4; }
+  :root[data-layout="b"] #footer-right { float: right; }
+  :root[data-layout="b"] .cell.fc .label .icon { flex: none; margin-right: -2px; }
+  /* The bar has no room for the end time, so layout b shows only the alert's name. */
+  :root[data-layout="b"] .alert-ends { display: none; }
+  :root[data-layout="b"] #fc_next { margin: 0; font-size: 20px; }
+  /* Temperature and wind stacked in one column, each on one line. */
+  .stack { flex: none; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; }
+  .stack .cell.small { width: auto; align-items: flex-start; text-align: left; }
+  .stack .cell.small .label { margin-bottom: 0; font-size: 16px; }
+  .stack .cell.small .label .icon { width: 20px; height: 20px; vertical-align: -4px; margin-right: 6px; }
+  .stack .line { display: flex; align-items: baseline; gap: 12px; }
+  .stack .cell.small .big { font-size: 34px; }
+  .stack .cell.small .big > span:first-child { min-width: 0; }
+  .stack .cell.small .unit { font-size: 18px; }
+  .stack .cell.small .minor { margin-top: 0; font-size: 18px; }
   @keyframes flash { 0% { opacity: 1; transform: scale(1.6); } 100% { opacity: 0.35; transform: scale(1); } }
 </style>
 </head>
@@ -243,7 +268,7 @@
       <div class="minor">gust <span id="gust">--</span> · max <span id="gust_max">--</span></div>
     </div>
   </div>
-  <div class="footer"><span class="pulse" id="pulse"></span>updated at <span id="updated">--</span> · next refresh in <span id="next">--</span><span id="warn" class="stale"></span></div>
+  <div class="footer"><span class="pulse" id="pulse"></span>updated at <span id="updated">--</span> · next refresh in <span id="next">--</span><span id="warn" class="stale"></span><span id="footer-right"></span></div>
 </div>
 
 <div class="tile forecast" id="forecast">
@@ -367,7 +392,8 @@
 
   const drawForecast = (blocks) => {
     const svg = $('chart-fc')
-    const W = Math.max(svg.clientWidth, 50), H = 64, top = 18
+    const W = Math.max(svg.clientWidth, 50), H = Math.max(svg.clientHeight, 30)
+    const fs = H > 50 ? 14 : 12, top = fs + 4
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`)
     const t0 = Date.now(), t1 = t0 + 3 * DAY_MS
     const x = (t) => Math.min(W, Math.max(0, ((t - t0) / (t1 - t0)) * W))
@@ -375,11 +401,11 @@
     let out = ''
     // Day boundaries, with the day's name after each one.
     const d = new Date(t0); d.setHours(24, 0, 0, 0)
-    out += `<text x="2" y="13" font-size="14" style="fill: var(--dim)">${dayOf(t0)}</text>`
+    out += `<text x="2" y="${fs - 1}" font-size="${fs}" style="fill: var(--dim)">${dayOf(t0)}</text>`
     for (let t = d.getTime(); t < t1; t += DAY_MS) {
       const xd = x(t).toFixed(1)
       out += `<line x1="${xd}" x2="${xd}" y1="0" y2="${H}" style="stroke: var(--edge)" stroke-width="1.5"/>`
-      if (W - x(t) > 40) out += `<text x="${(x(t) + 6).toFixed(1)}" y="13" font-size="14" style="fill: var(--dim)">${dayOf(t)}</text>`
+      if (W - x(t) > 40) out += `<text x="${(x(t) + 6).toFixed(1)}" y="${fs - 1}" font-size="${fs}" style="fill: var(--dim)">${dayOf(t)}</text>`
     }
     for (const b of blocks) {
       const xa = x(b.t), xb = x(b.t + b.hours * 3.6e6)
@@ -417,8 +443,8 @@
     const box = $('fc_alert')
     box.hidden = !alert
     if (alert) {
-      const ends = alert.ends ? ` until ${dayOf(alert.ends)} ${hourOf(alert.ends)}` : ''
-      box.textContent = `${alert.event}${ends}`
+      const ends = alert.ends ? `<span class="alert-ends"> until ${dayOf(alert.ends)} ${hourOf(alert.ends)}</span>` : ''
+      box.innerHTML = `${alert.event}${ends}`
     }
 
     const age = f?.updated ? ageMinutes(f.updated) / 60 : null
@@ -495,6 +521,37 @@
     previewCamera = e.data.camera
     applyTheme()
   })
+
+  // Layouts: a puts the forecast in its own tile, lower left. b moves it into the top bar
+  // between rain rate and storm total, and stacks temperature and wind.
+  const layout = new URLSearchParams(location.search).get('layout') === 'b' ? 'b' : 'a'
+  document.documentElement.dataset.layout = layout
+  if (layout === 'b') {
+    const tile = $('forecast')
+    const cell = document.createElement('div')
+    cell.className = 'cell fc'
+    cell.id = 'forecast'
+    tile.removeAttribute('id')
+    const label = tile.querySelector('.label')
+    label.appendChild($('fc_alert'))
+    cell.append(label, tile.querySelector('.fc-row'), $('chart-fc'))
+    const storm = document.querySelectorAll('.cell.rain')[1]
+    storm.before(cell)
+    $('footer-right').appendChild($('fc_next'))
+    tile.remove()
+
+    const stack = document.createElement('div')
+    stack.className = 'stack'
+    const temp = document.querySelector('.cell.temp'), wind = document.querySelector('.cell.wind')
+    temp.before(stack)
+    for (const c of [temp, wind]) {
+      const line = document.createElement('div')
+      line.className = 'line'
+      line.append(c.querySelector('.big'), c.querySelector('.minor'))
+      c.append(line)
+      stack.append(c)
+    }
+  }
 
   applyTheme()
   setInterval(applyTheme, 60000)
