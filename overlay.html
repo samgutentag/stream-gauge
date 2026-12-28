@@ -407,13 +407,22 @@
       out += `<line x1="${xd}" x2="${xd}" y1="0" y2="${H}" style="stroke: var(--edge)" stroke-width="1.5"/>`
       if (W - x(t) > 40) out += `<text x="${(x(t) + 6).toFixed(1)}" y="${fs - 1}" font-size="${fs}" style="fill: var(--dim)">${dayOf(t)}</text>`
     }
-    for (const b of blocks) {
-      const xa = x(b.t), xb = x(b.t + b.hours * 3.6e6)
-      if (xb - xa < 1) continue
-      const h = Math.max(b.in > 0 ? 2 : 0, (b.in / hi) * (H - top))
-      const color = b.in >= HEAVY_IN ? '--up' : '--rain'
-      const alpha = 0.35 + 0.65 * ((b.pop ?? 100) / 100)
-      out += `<rect x="${(xa + 1).toFixed(1)}" y="${(H - h).toFixed(1)}" width="${(xb - xa - 2).toFixed(1)}" height="${h.toFixed(1)}" rx="2" style="fill: var(${color})" fill-opacity="${alpha.toFixed(2)}"/>`
+    // A stepped line like the other charts: flat across each NWS block, filled below.
+    // Heavy blocks are drawn in the warning color so the surge window stands out.
+    const y = (v) => H - 2 - (v / hi) * (H - top - 2)
+    const steps = blocks
+      .map((b) => ({ xa: x(b.t), xb: x(b.t + b.hours * 3.6e6), y: y(b.in), heavy: b.in >= HEAVY_IN }))
+      .filter((st) => st.xb - st.xa >= 1)
+    if (steps.length) {
+      const line = steps.map((st, i) => `${i ? 'L' : 'M'}${st.xa.toFixed(1)},${st.y.toFixed(1)}L${st.xb.toFixed(1)},${st.y.toFixed(1)}`).join('')
+      const first = steps[0], last = steps[steps.length - 1]
+      out += `<path d="${line}L${last.xb.toFixed(1)},${H}L${first.xa.toFixed(1)},${H}Z" style="fill: var(--rain)" fill-opacity="0.2"/>`
+      out += `<path d="${line}" fill="none" style="stroke: var(--rain)" stroke-width="2.5" stroke-linejoin="round"/>`
+      for (const st of steps.filter((st) => st.heavy)) {
+        out += `<rect x="${st.xa.toFixed(1)}" y="${st.y.toFixed(1)}" width="${(st.xb - st.xa).toFixed(1)}" height="${(H - st.y).toFixed(1)}" style="fill: var(--up)" fill-opacity="0.25"/>`
+        out += `<line x1="${st.xa.toFixed(1)}" x2="${st.xb.toFixed(1)}" y1="${st.y.toFixed(1)}" y2="${st.y.toFixed(1)}" style="stroke: var(--up)" stroke-width="2.5" stroke-linecap="round"/>`
+      }
+      out += `<circle cx="${first.xa.toFixed(1)}" cy="${first.y.toFixed(1)}" r="4" style="fill: var(--text)"/>`
     }
     svg.innerHTML = out
   }
