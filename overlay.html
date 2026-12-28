@@ -167,6 +167,42 @@
   }
   .pulse.flash { animation: flash 1.2s ease-out; }
   .pulse.dead { background: var(--warn); opacity: 1; }
+  /* Rain forecast tile, lower left. Bars are NWS blocks (usually 6 hours) over the next 3 days. */
+  .tile {
+    position: absolute;
+    left: 40px;
+    /* Clears the camera's date and time stamp in the bottom left corner. */
+    bottom: 96px;
+    width: 600px;
+    box-sizing: border-box;
+    background: var(--panel);
+    border: 1px solid var(--edge);
+    border-radius: 14px;
+    padding: 14px 22px 14px;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  }
+  .tile, .tile * { white-space: nowrap; transition: background-color 2s, color 2s, border-color 2s; }
+  .fc-row { display: flex; align-items: baseline; gap: 14px; }
+  .fc-row .minor { margin-top: 0; }
+  .forecast .big { color: var(--rain); }
+  svg.chart.fc { height: 64px; }
+  #fc_next { margin-top: 6px; }
+  #fc_next b { color: var(--up); font-weight: 700; }
+  .alert {
+    display: inline-block;
+    margin-bottom: 10px;
+    padding: 4px 12px;
+    border-radius: 8px;
+    background: var(--warn);
+    color: #fff;
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .alert[hidden] { display: none; }
+  .tile.old .label { color: var(--warn); }
+  .tile.old .big, .tile.old svg.chart { opacity: 0.4; }
   @keyframes flash { 0% { opacity: 1; transform: scale(1.6); } 100% { opacity: 0.35; transform: scale(1); } }
 </style>
 </head>
@@ -208,6 +244,17 @@
     </div>
   </div>
   <div class="footer"><span class="pulse" id="pulse"></span>updated at <span id="updated">--</span> · next refresh in <span id="next">--</span><span id="warn" class="stale"></span></div>
+</div>
+
+<div class="tile forecast" id="forecast">
+  <div class="alert" id="fc_alert" hidden></div>
+  <div class="label"><svg class="icon" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><mask id="m-cloud-rain-fc" maskUnits="userSpaceOnUse" x="0" y="0" width="20" height="20" stroke="none"><rect width="20" height="20" fill="#fff"/><path d="M6.29 15.98 L5.15 19.12 M10.28 15.98 L9.14 19.12 M14.27 15.98 L13.13 19.12" stroke="#000" stroke-width="4.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></mask><g mask="url(#m-cloud-rain-fc)"><path d="M6.15 14.18 C4.20 14.18 2.82 12.71 2.82 10.84 C2.82 9.11 4.11 7.73 5.75 7.55 C6.24 5.02 8.11 3.29 10.51 3.29 C13.18 3.29 15.27 5.47 15.27 8.18 L15.27 8.31 C16.07 8.84 16.60 9.78 16.60 10.84 C16.60 12.67 15.18 14.18 13.36 14.18 Z" fill="currentColor"/></g><path d="M6.29 15.98 L5.15 19.12 M10.28 15.98 L9.14 19.12 M14.27 15.98 L13.13 19.12"/></svg>Rain forecast</div>
+  <div class="fc-row">
+    <div class="big"><span id="fc_24">--</span><span class="unit">in</span></div>
+    <div class="minor">next 24 hours</div>
+  </div>
+  <svg class="chart fc" id="chart-fc" aria-label="Expected rain, next 3 days"></svg>
+  <div class="minor" id="fc_next">--</div>
 </div>
 
 <script src="/sun.js"></script>
@@ -307,6 +354,78 @@
     drawChart('chart-storm', hist.rain_event, { color: '--rain', zero: true, minSpan: 0.25 })
   }
 
+  // A 6-hour block with at least this much rain counts as heavy. It's a starting
+  // guess for when the channel surges; tune it against the data log after a storm.
+  const HEAVY_IN = 0.25
+  const FORECAST_OLD_HR = 12
+  const dayOf = (t) => new Date(t).toLocaleDateString([], { weekday: 'short' })
+  const hourOf = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric' })
+  const blockText = (b) => {
+    const end = b.t + b.hours * 3.6e6
+    return `${dayOf(b.t)} ${hourOf(b.t)} to ${hourOf(end)}`
+  }
+
+  const drawForecast = (blocks) => {
+    const svg = $('chart-fc')
+    const W = Math.max(svg.clientWidth, 50), H = 64, top = 18
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`)
+    const t0 = Date.now(), t1 = t0 + 3 * DAY_MS
+    const x = (t) => Math.min(W, Math.max(0, ((t - t0) / (t1 - t0)) * W))
+    const hi = Math.max(0.5, ...blocks.map((b) => b.in))
+    let out = ''
+    // Day boundaries, with the day's name after each one.
+    const d = new Date(t0); d.setHours(24, 0, 0, 0)
+    out += `<text x="2" y="13" font-size="14" style="fill: var(--dim)">${dayOf(t0)}</text>`
+    for (let t = d.getTime(); t < t1; t += DAY_MS) {
+      const xd = x(t).toFixed(1)
+      out += `<line x1="${xd}" x2="${xd}" y1="0" y2="${H}" style="stroke: var(--edge)" stroke-width="1.5"/>`
+      if (W - x(t) > 40) out += `<text x="${(x(t) + 6).toFixed(1)}" y="13" font-size="14" style="fill: var(--dim)">${dayOf(t)}</text>`
+    }
+    for (const b of blocks) {
+      const xa = x(b.t), xb = x(b.t + b.hours * 3.6e6)
+      if (xb - xa < 1) continue
+      const h = Math.max(b.in > 0 ? 2 : 0, (b.in / hi) * (H - top))
+      const color = b.in >= HEAVY_IN ? '--up' : '--rain'
+      const alpha = 0.35 + 0.65 * ((b.pop ?? 100) / 100)
+      out += `<rect x="${(xa + 1).toFixed(1)}" y="${(H - h).toFixed(1)}" width="${(xb - xa - 2).toFixed(1)}" height="${h.toFixed(1)}" rx="2" style="fill: var(${color})" fill-opacity="${alpha.toFixed(2)}"/>`
+    }
+    svg.innerHTML = out
+  }
+
+  const renderForecast = (f) => {
+    const blocks = (f?.rain || []).filter((b) => b.t + b.hours * 3.6e6 > Date.now())
+    const now = Date.now(), end = now + DAY_MS
+    // Rain in the next 24 hours, counting only the part of each block inside that window.
+    const next24 = blocks.reduce((sum, b) => {
+      const b1 = b.t + b.hours * 3.6e6
+      const overlap = Math.max(0, Math.min(b1, end) - Math.max(b.t, now))
+      return sum + b.in * (overlap / (b.hours * 3.6e6))
+    }, 0)
+    $('fc_24').textContent = blocks.length ? next24.toFixed(2) : '--'
+
+    const heavy = blocks.filter((b) => b.in >= HEAVY_IN)
+    const peak = heavy.reduce((a, b) => (!a || b.in > a.in ? b : a), null)
+    if (!blocks.length) $('fc_next').textContent = 'forecast unavailable'
+    else if (!peak) $('fc_next').textContent = 'No heavy rain in the next 3 days'
+    else {
+      const first = heavy[0]
+      const start = first.t <= now ? 'Heavy rain now' : `Heavy rain from <b>${dayOf(first.t)} ${hourOf(first.t)}</b>`
+      $('fc_next').innerHTML = `${start} · peak ${blockText(peak)}, ${peak.in.toFixed(2)} in`
+    }
+
+    const alert = (f?.alerts || [])[0]
+    const box = $('fc_alert')
+    box.hidden = !alert
+    if (alert) {
+      const ends = alert.ends ? ` until ${dayOf(alert.ends)} ${hourOf(alert.ends)}` : ''
+      box.textContent = `${alert.event}${ends}`
+    }
+
+    const age = f?.updated ? ageMinutes(f.updated) / 60 : null
+    $('forecast').classList.toggle('old', !blocks.length || (age != null && age > FORECAST_OLD_HR))
+    drawForecast(blocks)
+  }
+
   // One shared refresh: "updated at" is the newest fetch, countdown is to the next one.
   let nextAt = null
   let lastFetched = null
@@ -341,6 +460,7 @@
       applyTheme()
       renderGauge(data.gauge)
       renderWeather(data.weather)
+      renderForecast(data.forecast)
       const f = data.fetched
       const n = data.next
       const wxDown = !!data.weather?.error

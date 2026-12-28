@@ -14,6 +14,7 @@ Stdlib only, no dependencies.
 
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -287,6 +288,71 @@ def load_history(entity_id, how):
   return out
 
 
+NWS_POINT = os.environ.get('NWS_POINT', '34.4247,-119.8118')
+NWS_HEADERS = {'Accept': 'application/geo+json'}
+# NWS updates the grid forecast a few times a day, but alerts can be issued at any time.
+FORECAST_TTL = 1800
+ALERTS_TTL = 300
+FORECAST_HOURS = 72
+MM_PER_IN = 25.4
+_nws_grid_url = None
+
+
+def nws_grid_url():
+  """The forecast grid for NWS_POINT. It only changes if NWS redraws its grid, so look it up once."""
+  global _nws_grid_url
+  if not _nws_grid_url:
+    props = fetch_json(f'https://api.weather.gov/points/{NWS_POINT}', NWS_HEADERS, timeout=20)['properties']
+    _nws_grid_url = props['forecastGridData']
+  return _nws_grid_url
+
+
+def iso_hours(duration):
+  """Hours in an ISO 8601 duration like PT6H or P1DT12H."""
+  m = re.fullmatch(r'P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?', duration)
+  if not m:
+    raise ValueError(f'unexpected duration {duration!r}')
+  days, hours, mins = (int(x or 0) for x in m.groups())
+  return days * 24 + hours + mins / 60
+
+
+def nws_intervals(layer):
+  """[(start, end, value)] in epoch seconds from an NWS grid layer."""
+  out = []
+  for v in layer.get('values', []):
+    start, _, dur = v['validTime'].partition('/')
+    t0 = epoch(start)
+    out.append((t0, t0 + iso_hours(dur) * 3600, v['value']))
+  return out
+
+
+def load_forecast():
+  """Expected rain in the NWS blocks (usually 6 hours) over the next FORECAST_HOURS."""
+  grid = fetch_json(nws_grid_url(), NWS_HEADERS, timeout=30)['properties']
+  pops = nws_intervals(grid.get('probabilityOfPrecipitation', {}))
+  now = time.time()
+  rain = []
+  for t0, t1, mm in nws_intervals(grid.get('quantitativePrecipitation', {})):
+    if t1 <= now or t0 >= now + FORECAST_HOURS * 3600 or mm is None:
+      continue
+    pop = max((p for s, e, p in pops if s < t1 and e > t0 and p is not None), default=None)
+    rain.append({'t': t0 * 1000, 'hours': (t1 - t0) / 3600, 'in': round(mm / MM_PER_IN, 3), 'pop': pop})
+  if not rain:
+    raise RuntimeError('NWS grid has no rain amounts for the next few days')
+  return {'updated': grid.get('updateTime'), 'rain': rain}
+
+
+def load_alerts():
+  """Active NWS flood alerts for NWS_POINT (Flood Watch, Flash Flood Warning and so on)."""
+  raw = fetch_json(f'https://api.weather.gov/alerts/active?point={NWS_POINT}', NWS_HEADERS, timeout=20)
+  alerts = []
+  for f in raw.get('features', []):
+    p = f.get('properties', {})
+    if 'Flood' in p.get('event', ''):
+      alerts.append({'event': p['event'], 'ends': p.get('ends') or p.get('expires'), 'severity': p.get('severity')})
+  return {'alerts': alerts}
+
+
 LOG_DIR = ROOT / '.cache' / 'log'
 LOG_SECS = 60
 LOG_FIELDS = (*WEATHER_SENSORS, 'temp_low', 'temp_high', 'camera', 'reported')
@@ -383,10 +449,13 @@ class Handler(BaseHTTPRequestHandler):
     elif path == '/data.json':
       gauge, gauge_at, gauge_next = cached('usgs', USGS_TTL, load_usgs)
       weather, weather_at, weather_next = cached('ha', HA_TTL, load_weather)
+      forecast, forecast_at, _ = cached('nws', FORECAST_TTL, load_forecast)
+      alerts, _, _ = cached('nws_alerts', ALERTS_TTL, load_alerts)
       body = {
         'gauge': gauge,
         'weather': weather,
-        'fetched': {'gauge': gauge_at, 'weather': weather_at},
+        'forecast': {**forecast, **alerts},
+        'fetched': {'gauge': gauge_at, 'weather': weather_at, 'forecast': forecast_at},
         'next': {'gauge': gauge_next, 'weather': weather_next},
       }
       self._send(200, json.dumps(body).encode(), 'application/json')
