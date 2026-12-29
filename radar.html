@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Creek Radar</title>
+<style>
+  :root {
+    --panel: rgb(14, 20, 26);
+    --edge: rgba(255, 255, 255, 0.14);
+    --text: #f2f5f7;
+    --dim: #9fb0bc;
+    --home: #ffd23f;
+  }
+  html, body {
+    margin: 0;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    background: #05080b;
+    font-family: -apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif;
+    color: var(--text);
+  }
+  .layer { position: absolute; inset: 0; width: 1920px; height: 1080px; }
+  /* USGS maps are light. Inverting the hydrography map gives black land, dark blue water
+     and light rivers; the inverted relief map adds the mountains on top. */
+  #hydro { filter: invert(1) hue-rotate(180deg) brightness(0.75) saturate(0.7); }
+  #relief { filter: invert(1) brightness(0.9); opacity: 0.35; mix-blend-mode: screen; }
+  /* MRMS cells are about 1 km, which shows as blocks at this scale. A light blur smooths them. */
+  .frame { opacity: 0; filter: blur(3px); }
+  .frame.on { opacity: 0.85; }
+
+  .home { position: absolute; transform: translate(-50%, -50%); }
+  .home .dot {
+    width: 16px; height: 16px; border-radius: 50%;
+    background: var(--home); border: 3px solid #000;
+  }
+  .home .ring {
+    position: absolute; left: 50%; top: 50%;
+    width: 16px; height: 16px; margin: -11px 0 0 -11px;
+    border: 3px solid var(--home); border-radius: 50%;
+    animation: ping 2.4s ease-out infinite;
+  }
+  @keyframes ping { from { transform: scale(1); opacity: 0.9; } to { transform: scale(4); opacity: 0; } }
+  .home .name {
+    position: absolute; left: 26px; top: -14px;
+    font-size: 24px; font-weight: 700; color: var(--home);
+    text-shadow: 0 0 4px #000, 0 0 8px #000;
+    white-space: nowrap;
+  }
+
+  .card {
+    position: absolute;
+    bottom: 40px;
+    background: var(--panel);
+    border: 1px solid var(--edge);
+    border-radius: 14px;
+    padding: 16px 22px;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  }
+  .label {
+    font-size: 18px; font-weight: 600; letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--dim);
+  }
+  #clock-card { left: 40px; min-width: 380px; }
+  #clock { font-size: 46px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  #ago { font-size: 22px; color: var(--dim); margin-left: 10px; font-weight: 500; }
+  .ticks { display: flex; gap: 6px; margin-top: 10px; }
+  .ticks span { flex: 1; height: 6px; border-radius: 3px; background: var(--edge); }
+  .ticks span.done { background: var(--dim); }
+  .ticks span.now { background: var(--text); }
+
+  #legend-card { right: 40px; width: 460px; }
+  .scale {
+    height: 16px; border-radius: 8px; margin: 12px 0 8px;
+    background: linear-gradient(to right,
+      #5085b7 0%, #58c1b8 12%, #30d65b 22%, #0caf11 34%, #0a730c 44%,
+      #84a004 52%, #f4ca17 62%, #f4b217 72%, #d00808 84%, #a90808 92%, #f174fd 100%);
+  }
+  .scale-names { display: flex; justify-content: space-between; font-size: 20px; color: var(--dim); }
+  .source { font-size: 15px; color: var(--dim); margin-top: 10px; opacity: 0.8; }
+
+  #status {
+    position: absolute; left: 50%; top: 55%; transform: translate(-50%, -50%);
+    font-size: 28px; color: var(--dim); text-shadow: 0 0 6px #000;
+  }
+</style>
+</head>
+<body>
+  <img id="hydro" class="layer" src="/radar/base/USGSHydroCached.png" alt="">
+  <img id="relief" class="layer" src="/radar/base/USGSShadedReliefOnly.png" alt="">
+  <div id="frames"></div>
+  <div class="home" id="home"><div class="ring"></div><div class="dot"></div><div class="name">Creek cam</div></div>
+
+  <div class="card" id="clock-card">
+    <div class="label">Rain radar · past hour</div>
+    <div><span id="clock">--</span><span id="ago"></span></div>
+    <div class="ticks" id="ticks"></div>
+  </div>
+
+  <div class="card" id="legend-card">
+    <div class="label">Rain intensity</div>
+    <div class="scale"></div>
+    <div class="scale-names"><span>Light</span><span>Moderate</span><span>Heavy</span><span>Extreme</span></div>
+    <div class="source">NOAA MRMS radar · USGS National Map</div>
+  </div>
+
+  <div id="status">Loading radar…</div>
+
+<script>
+  const FRAME_MS = 600
+  const HOLD_MS = 2500
+  const REFRESH_MS = 60000
+
+  const framesEl = document.getElementById('frames')
+  const ticksEl = document.getElementById('ticks')
+  const clockEl = document.getElementById('clock')
+  const agoEl = document.getElementById('ago')
+  const statusEl = document.getElementById('status')
+
+  let frames = []   // [{ t, img }]
+  let index = 0
+  let timer = null
+
+  function fmtTime(t) {
+    return new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  }
+
+  function placeHome(home) {
+    const el = document.getElementById('home')
+    el.style.left = `${home[0] * 1920}px`
+    el.style.top = `${home[1] * 1080}px`
+  }
+
+  function loadImage(t) {
+    return new Promise(resolve => {
+      const img = new Image()
+      img.className = 'layer frame'
+      img.onload = () => resolve(img)
+      img.onerror = () => resolve(null)
+      img.src = `/radar/frame.png?t=${encodeURIComponent(t)}`
+    })
+  }
+
+  async function refresh() {
+    let data
+    try {
+      const res = await fetch('/radar.json', { cache: 'no-store' })
+      data = await res.json()
+    } catch (e) {
+      statusEl.textContent = 'Radar unavailable'
+      return
+    }
+    if (!data.times || !data.times.length) {
+      if (!frames.length) statusEl.textContent = 'Radar unavailable'
+      return
+    }
+    placeHome(data.home)
+    const have = new Map(frames.map(f => [f.t, f]))
+    const next = []
+    for (const t of data.times) {
+      if (have.has(t)) {
+        next.push(have.get(t))
+        continue
+      }
+      const img = await loadImage(t)
+      if (img) {
+        framesEl.appendChild(img)
+        next.push({ t, img })
+      }
+    }
+    for (const f of frames) {
+      if (!next.includes(f)) f.img.remove()
+    }
+    frames = next
+    if (frames.length) {
+      statusEl.textContent = ''
+      ticksEl.innerHTML = frames.map(() => '<span></span>').join('')
+      if (!timer) step()
+    }
+  }
+
+  function show(i) {
+    frames.forEach((f, j) => f.img.classList.toggle('on', j === i))
+    const f = frames[i]
+    clockEl.textContent = fmtTime(f.t)
+    const mins = Math.round((Date.now() - new Date(f.t)) / 60000)
+    agoEl.textContent = mins <= 1 ? 'latest' : `${mins} min ago`
+    ;[...ticksEl.children].forEach((s, j) => {
+      s.className = j === i ? 'now' : j < i ? 'done' : ''
+    })
+  }
+
+  function step() {
+    if (!frames.length) {
+      timer = null
+      return
+    }
+    index = (index + 1) % frames.length
+    show(index)
+    timer = setTimeout(step, index === frames.length - 1 ? HOLD_MS : FRAME_MS)
+  }
+
+  refresh()
+  setInterval(refresh, REFRESH_MS)
+</script>
+</body>
+</html>

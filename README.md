@@ -101,6 +101,12 @@ All charts share the same 24-hour window, ending now, so a spike in rain lines u
 
 The server saves the last good data to `.cache/last_good.json`, so a restart during an outage still has something to show.
 
+## Radar
+
+`http://localhost:8765/radar` is a full-screen rain radar loop of the past hour, centered on the camera, with the time of each frame and an intensity scale along the bottom. The top is left clear for the overlay. To use it in OBS, add a 1920x1080 Browser Source pointing at `/radar` under the overlay's Browser Source, in a scene of its own or in place of the camera.
+
+The radar is NOAA's MRMS base reflectivity from its [public map service][mrms], a new frame about every 2 minutes, and the page shows one every 6 minutes. The base map is the [USGS National Map][national-map], fetched once and kept in `.cache/radar/`. Neither needs a key.
+
 ## Data Log
 
 Once a minute the server appends the current readings to `.cache/log/YYYY-MM-DD.jsonl`, one JSON object per line, about 0.5 MB a day. It runs whether or not OBS is open, so a storm is recorded even with the stream off. Each line holds the weather values, only the gauge readings that are new since the last line, the fetch times, the NWS rain forecast and flood alerts whenever NWS issues a new forecast or an alert changes, and a `problems` field when a source failed or served old data. The server itself only keeps 24 hours, so this log is what makes it possible to redraw the overlay for a whole storm later.
@@ -117,6 +123,8 @@ Environment variables, all optional except `HA_TOKEN`:
 | `PORT` | `8765` | Local port |
 | `CAMERA_DAY_NIGHT` | `Creek Camera Day night state` | HA sensor for the camera's day/night mode |
 | `CAMERA_ENTITY` | `camera.creek_camera` | HA camera used for the preview backdrop |
+| `NWS_POINT` | `34.4247,-119.8118` | Latitude and longitude for the forecast, alerts and radar center |
+| `RADAR_WIDTH_KM` | `260` | How wide an area the radar map shows |
 
 Weather sensors are matched by their Home Assistant display names in `WEATHER_SENSORS` in `server.py`. If you rename one in HA, update it there.
 
@@ -159,9 +167,11 @@ MIT, see `LICENSE`.
 
 ## Credits
 
-Icons are from [Hairline Icons][hairline] (MIT, see `icons/LICENSE-hairline-icons`).
+Icons are from [Hairline Icons][hairline] (MIT, see `icons/LICENSE-hairline-icons`). Radar is from NOAA MRMS and the radar base map is from the USGS National Map, both public domain.
 
 [timelapse-video]: https://youtu.be/xo4JW2C7AtA
 [usgs-ogc]: https://api.waterdata.usgs.gov/
 [ha]: https://www.home-assistant.io/
 [hairline]: https://hairlineui.com/icons
+[mrms]: https://opengeo.ncep.noaa.gov/geoserver/www/index.html
+[national-map]: https://www.usgs.gov/programs/national-geospatial-program/national-map
