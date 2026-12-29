@@ -291,7 +291,7 @@ def load_history(entity_id, how):
 NWS_POINT = os.environ.get('NWS_POINT', '34.4247,-119.8118')
 NWS_HEADERS = {'Accept': 'application/geo+json'}
 # NWS updates the grid forecast a few times a day, but alerts can be issued at any time.
-FORECAST_TTL = 1800
+FORECAST_TTL = 900
 ALERTS_TTL = 300
 FORECAST_HOURS = 72
 MM_PER_IN = 25.4
@@ -382,8 +382,9 @@ def last_logged_gauge():
   return newest
 
 
-def log_record(gauge, weather, fetched, since):
-  """One log line: the weather now, plus only the gauge readings newer than `since`."""
+def log_record(gauge, weather, fetched, since, forecast=None):
+  """One log line: the weather now, plus only the gauge readings newer than `since`,
+  plus the NWS forecast and flood alerts when they changed since the last line."""
   stage = gauge.get('stage') or []
   new = [p for p in stage if epoch(p['t']) > since]
   rec = {
@@ -392,6 +393,8 @@ def log_record(gauge, weather, fetched, since):
     'weather': {k: weather[k] for k in LOG_FIELDS if k in weather},
     'fetched': fetched,
   }
+  if forecast:
+    rec['forecast'] = forecast
   for name, part in (('gauge', gauge), ('weather', weather)):
     if part.get('stale') or 'error' in part:
       rec.setdefault('problems', {})[name] = part.get('error', 'stale')
@@ -402,11 +405,20 @@ def run_logger():
   """Once a minute, append the current readings to .cache/log/YYYY-MM-DD.jsonl (local date).
   Runs whether or not OBS is polling, so a storm is recorded even with the stream off."""
   since = last_logged_gauge()
+  last_fc = None
   while True:
     try:
       gauge, gauge_at, _ = cached('usgs', USGS_TTL, load_usgs)
       weather, weather_at, _ = cached('ha', HA_TTL, load_weather)
-      rec, since = log_record(gauge, weather, {'gauge': gauge_at, 'weather': weather_at}, since)
+      fc, _, _ = cached('nws', FORECAST_TTL, load_forecast)
+      alerts, _, _ = cached('nws_alerts', ALERTS_TTL, load_alerts)
+      # Log the forecast only when NWS issues a new one or the alerts change, not every minute.
+      fc_now = {'updated': fc.get('updated'), 'rain': fc.get('rain', []), 'alerts': alerts.get('alerts', [])}
+      changed = fc_now != last_fc and (fc_now['updated'] or fc_now['alerts'])
+      rec, since = log_record(gauge, weather, {'gauge': gauge_at, 'weather': weather_at}, since,
+                              fc_now if changed else None)
+      if changed:
+        last_fc = fc_now
       LOG_DIR.mkdir(parents=True, exist_ok=True)
       with open(LOG_DIR / f'{time.strftime("%Y-%m-%d")}.jsonl', 'a') as f:
         f.write(json.dumps(rec, separators=(',', ':')) + '\n')

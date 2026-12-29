@@ -103,7 +103,7 @@ The server saves the last good data to `.cache/last_good.json`, so a restart dur
 
 ## Data Log
 
-Once a minute the server appends the current readings to `.cache/log/YYYY-MM-DD.jsonl`, one JSON object per line, about 0.5 MB a day. It runs whether or not OBS is open, so a storm is recorded even with the stream off. Each line holds the weather values, only the gauge readings that are new since the last line, the fetch times, and a `problems` field when a source failed or served old data. The server itself only keeps 24 hours, so this log is what makes it possible to redraw the overlay for a whole storm later.
+Once a minute the server appends the current readings to `.cache/log/YYYY-MM-DD.jsonl`, one JSON object per line, about 0.5 MB a day. It runs whether or not OBS is open, so a storm is recorded even with the stream off. Each line holds the weather values, only the gauge readings that are new since the last line, the fetch times, the NWS rain forecast and flood alerts whenever NWS issues a new forecast or an alert changes, and a `problems` field when a source failed or served old data. The server itself only keeps 24 hours, so this log is what makes it possible to redraw the overlay for a whole storm later.
 
 ## Configuration
 
