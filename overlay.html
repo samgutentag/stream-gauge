@@ -392,6 +392,7 @@
     const age = w?.reported ? ageMinutes(w.reported) : null
     markOld(['.cell.rain', '.cell.temp', '.cell.wind'], age, STALE_MIN.weather)
     wxWarn = age != null && age > STALE_MIN.weather ? ` · weather data ${ageText(age)} old` : ''
+    storm.rainNow = w?.error ? 0 : Number(w?.rain_rate) || 0
     const hist = w?.history || {}
     drawChart('chart-rate', hist.rain_rate, { color: '--rain', zero: true, minSpan: 0.1 })
     drawChart('chart-storm', hist.rain_event, { color: '--rain', zero: true, minSpan: 0.25 })
@@ -400,13 +401,24 @@
   // A 6-hour block with at least this much rain counts as heavy. It's a starting
   // guess for when the channel surges; tune it against the data log after a storm.
   const HEAVY_IN = 0.25
-  // Radar pop-up timing. It comes up more often while a heavy rain block is due within RADAR_RUSH_HR.
-  const RADAR_DEFAULT_CARD = '1'
+  // Radar pop-up. It only comes up around storms: every RADAR_EVERY_MIN while it's raining, a
+  // flood alert is out, or at least RADAR_WATCH_IN is forecast in the next RADAR_WATCH_HR.
+  // Every RADAR_EVERY_RUSH_MIN while a heavy block is due within RADAR_RUSH_HR or rain is
+  // falling at RADAR_HEAVY_RATE or more. Otherwise it stays hidden.
+  const RADAR_DEFAULT_CARD = '3'
   const RADAR_EVERY_MIN = 10
   const RADAR_EVERY_RUSH_MIN = 5
-  const RADAR_RUSH_HR = 6
   const RADAR_SHOW_S = 30
-  let radarRush = false
+  const RADAR_WATCH_HR = 12
+  const RADAR_WATCH_IN = 0.05
+  const RADAR_RUSH_HR = 6
+  const RADAR_HEAVY_RATE = 0.25
+  const storm = { rainNow: 0, rainSoon: 0, heavySoon: false, alert: false }
+  const radarMode = () => {
+    if (storm.heavySoon || storm.rainNow >= RADAR_HEAVY_RATE) return 'rush'
+    if (storm.rainNow > 0 || storm.alert || storm.rainSoon >= RADAR_WATCH_IN) return 'watch'
+    return 'off'
+  }
   const FORECAST_OLD_HR = 12
   const dayOf = (t) => new Date(t).toLocaleDateString([], { weekday: 'short' })
   const hourOf = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric' })
@@ -456,15 +468,18 @@
     const blocks = (f?.rain || []).filter((b) => b.t + b.hours * 3.6e6 > Date.now())
     const now = Date.now(), end = now + DAY_MS
     // Rain in the next 24 hours, counting only the part of each block inside that window.
-    const next24 = blocks.reduce((sum, b) => {
+    const rainUntil = (until) => blocks.reduce((sum, b) => {
       const b1 = b.t + b.hours * 3.6e6
-      const overlap = Math.max(0, Math.min(b1, end) - Math.max(b.t, now))
+      const overlap = Math.max(0, Math.min(b1, until) - Math.max(b.t, now))
       return sum + b.in * (overlap / (b.hours * 3.6e6))
     }, 0)
+    const next24 = rainUntil(end)
+    storm.rainSoon = rainUntil(now + RADAR_WATCH_HR * 3.6e6)
     $('fc_24').textContent = blocks.length ? next24.toFixed(2) : '--'
 
     const heavy = blocks.filter((b) => b.in >= HEAVY_IN)
-    radarRush = heavy.some((b) => b.t - now < RADAR_RUSH_HR * 3.6e6)
+    storm.heavySoon = heavy.some((b) => b.t - now < RADAR_RUSH_HR * 3.6e6)
+    storm.alert = (f?.alerts || []).length > 0
     const peak = heavy.reduce((a, b) => (!a || b.in > a.in ? b : a), null)
     if (!blocks.length) $('fc_next').textContent = 'forecast unavailable'
     else if (!peak) $('fc_next').textContent = 'No heavy rain in the next 3 days'
@@ -605,17 +620,18 @@
     if (params.has('radar_test')) {
       pop.classList.add('show')
     } else {
-      const cycle = () => {
-        const wait = (radarRush ? RADAR_EVERY_RUSH_MIN : RADAR_EVERY_MIN) * 60000
-        setTimeout(() => {
-          show()
-          setTimeout(() => {
-            pop.classList.remove('show')
-            cycle()
-          }, RADAR_SHOW_S * 1000)
-        }, wait)
-      }
-      cycle()
+      // Checked every 15 s. The first show comes as soon as a storm starts, then on the interval.
+      let lastShown = 0
+      setInterval(() => {
+        const mode = radarMode()
+        pop.dataset.mode = mode
+        if (mode === 'off' || pop.classList.contains('show')) return
+        const every = (mode === 'rush' ? RADAR_EVERY_RUSH_MIN : RADAR_EVERY_MIN) * 60000
+        if (Date.now() - lastShown < every) return
+        lastShown = Date.now()
+        show()
+        setTimeout(() => pop.classList.remove('show'), RADAR_SHOW_S * 1000)
+      }, 15000)
     }
   }
 
