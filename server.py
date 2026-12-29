@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Local data server for the OBS stream overlay.
 
-Serves overlay.html, preview.html, sun.js, a camera snapshot, and one /data.json
+Serves overlay.html, preview.html, radar.html, sun.js, a camera snapshot, radar frames, and one /data.json
 that merges:
   - USGS 11120000 (Atascadero Creek nr Goleta) gauge height
   - Ecowitt weather station sensors and the camera's day/night state from Home Assistant
@@ -12,12 +12,15 @@ Stdlib only, no dependencies.
   Put HA_TOKEN in .env next to this file, then: python3 server.py
 """
 
+import hashlib
 import json
+import math
 import os
 import re
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -353,6 +356,91 @@ def load_alerts():
   return {'alerts': alerts}
 
 
+# Radar: NWS MRMS base reflectivity from NOAA's public map service, no key. New frames about
+# every 2 minutes. The base map is USGS National Map, also public domain. Both in Web Mercator.
+RADAR_WMS = 'https://opengeo.ncep.noaa.gov/geoserver/conus/conus_bref_qcd/ows'
+RADAR_LAYER = 'conus_bref_qcd'
+BASEMAP_URL = 'https://basemap.nationalmap.gov/arcgis/rest/services/{}/MapServer/export'
+BASEMAPS = ('USGSHydroCached', 'USGSShadedReliefOnly')
+RADAR_TTL = 120
+RADAR_MINUTES = 60
+RADAR_STEP_MIN = 6
+RADAR_WIDTH_KM = float(os.environ.get('RADAR_WIDTH_KM', '260'))
+RADAR_SIZE = (1920, 1080)
+# Where home sits on the page, as fractions from the top left. Lower than center, because
+# the overlay's top bar covers the top of the page.
+RADAR_HOME = (0.5, 0.6)
+RADAR_DIR = ROOT / '.cache' / 'radar'
+_radar_frames = {}
+EARTH_R = 6378137
+
+
+def radar_bbox():
+  """Web Mercator bounds (x0, y0, x1, y1) that put NWS_POINT at RADAR_HOME."""
+  lat, lon = (float(v) for v in NWS_POINT.split(','))
+  x = math.radians(lon) * EARTH_R
+  y = math.log(math.tan(math.pi / 4 + math.radians(lat) / 2)) * EARTH_R
+  w = RADAR_WIDTH_KM * 1000
+  h = w * RADAR_SIZE[1] / RADAR_SIZE[0]
+  x0 = x - w * RADAR_HOME[0]
+  y1 = y + h * RADAR_HOME[1]
+  return (x0, y1 - h, x0 + w, y1)
+
+
+def bbox_param():
+  return ','.join('%.0f' % v for v in radar_bbox())
+
+
+def load_radar_times():
+  """The newest radar frame and one every RADAR_STEP_MIN before it, back RADAR_MINUTES."""
+  body, _ = fetch(f'{RADAR_WMS}?service=WMS&version=1.3.0&request=GetCapabilities')
+  m = re.search(r'<Dimension name="time"[^>]*>([^<]+)</Dimension>', body.decode())
+  if not m:
+    raise ValueError('no time list in radar capabilities')
+  times = sorted(epoch(t.strip()) for t in m.group(1).split(',') if t.strip())
+  picked = []
+  for t in reversed(times):
+    if t < times[-1] - RADAR_MINUTES * 60:
+      break
+    if not picked or picked[-1] - t >= RADAR_STEP_MIN * 60 - 30:
+      picked.append(t)
+  iso = [datetime.utcfromtimestamp(t).strftime('%Y-%m-%dT%H:%M:%S.000Z') for t in reversed(picked)]
+  return {'times': iso, 'home': RADAR_HOME, 'width_km': RADAR_WIDTH_KM}
+
+
+def radar_frame(t):
+  """PNG bytes for one radar time. Frames never change, so keep the recent ones in memory."""
+  if t in _radar_frames:
+    return _radar_frames[t]
+  w, h = RADAR_SIZE
+  body, ctype = fetch(f'{RADAR_WMS}?service=WMS&version=1.3.0&request=GetMap&layers={RADAR_LAYER}'
+                      f'&styles=&crs=EPSG:3857&bbox={bbox_param()}&width={w}&height={h}'
+                      f'&format=image/png&transparent=true&time={t}', timeout=30)
+  if not ctype.startswith('image/'):
+    raise ValueError(f'radar returned {ctype}: {body[:200]!r}')
+  with _lock:
+    _radar_frames[t] = body
+    for old in sorted(_radar_frames)[:-40]:
+      del _radar_frames[old]
+  return body
+
+
+def basemap(name):
+  """PNG bytes for a base map layer, fetched once per map area and kept on disk."""
+  key = hashlib.sha1(f'{name}{bbox_param()}{RADAR_SIZE}'.encode()).hexdigest()[:10]
+  path = RADAR_DIR / f'{name}-{key}.png'
+  if path.exists():
+    return path.read_bytes()
+  w, h = RADAR_SIZE
+  body, ctype = fetch(BASEMAP_URL.format(name) + f'?bbox={bbox_param()}&bboxSR=3857&imageSR=3857'
+                      f'&size={w},{h}&format=png&f=image', timeout=60)
+  if not ctype.startswith('image/'):
+    raise ValueError(f'base map returned {ctype}')
+  RADAR_DIR.mkdir(parents=True, exist_ok=True)
+  path.write_bytes(body)
+  return body
+
+
 LOG_DIR = ROOT / '.cache' / 'log'
 LOG_SECS = 60
 LOG_FIELDS = (*WEATHER_SENSORS, 'temp_low', 'temp_high', 'camera', 'reported')
@@ -430,6 +518,7 @@ def run_logger():
 STATIC = {
   '/': ('overlay.html', 'text/html; charset=utf-8'),
   '/preview': ('preview.html', 'text/html; charset=utf-8'),
+  '/radar': ('radar.html', 'text/html; charset=utf-8'),
   '/sun.js': ('sun.js', 'text/javascript; charset=utf-8'),
 }
 
@@ -457,6 +546,30 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, body, ctype or 'image/jpeg')
       except Exception as e:
         log(f'snapshot failed: {e}')
+        self._send(502, str(e).encode(), 'text/plain')
+    elif path == '/radar.json':
+      data, _, _ = cached('radar', RADAR_TTL, load_radar_times)
+      self._send(200, json.dumps(data).encode(), 'application/json')
+    elif path == '/radar/frame.png':
+      t = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('t', [''])[0]
+      times, _, _ = cached('radar', RADAR_TTL, load_radar_times)
+      if t not in times.get('times', []) and t not in _radar_frames:
+        self._send(404, b'unknown radar time', 'text/plain')
+        return
+      try:
+        self._send(200, radar_frame(t), 'image/png')
+      except Exception as e:
+        log(f'radar frame {t} failed: {e}')
+        self._send(502, str(e).encode(), 'text/plain')
+    elif path.startswith('/radar/base/'):
+      name = path.rsplit('/', 1)[-1].removesuffix('.png')
+      if name not in BASEMAPS:
+        self._send(404, b'unknown base map', 'text/plain')
+        return
+      try:
+        self._send(200, basemap(name), 'image/png')
+      except Exception as e:
+        log(f'base map {name} failed: {e}')
         self._send(502, str(e).encode(), 'text/plain')
     elif path == '/data.json':
       gauge, gauge_at, gauge_next = cached('usgs', USGS_TTL, load_usgs)
