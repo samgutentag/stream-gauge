@@ -367,9 +367,9 @@ RADAR_MINUTES = 60
 RADAR_STEP_MIN = 6
 RADAR_WIDTH_KM = float(os.environ.get('RADAR_WIDTH_KM', '260'))
 RADAR_SIZE = (1920, 1080)
-# Where home sits on the page, as fractions from the top left. Lower than center, because
-# the overlay's top bar covers the top of the page.
-RADAR_HOME = (0.5, 0.6)
+# Where home sits on the page, as fractions from the top left. Upper right, because storms
+# here come in from the west and southwest, and just below the overlay's top bar.
+RADAR_HOME = (0.75, 0.36)
 RADAR_DIR = ROOT / '.cache' / 'radar'
 _radar_frames = {}
 EARTH_R = 6378137
@@ -405,7 +405,7 @@ def load_radar_times():
     if not picked or picked[-1] - t >= RADAR_STEP_MIN * 60 - 30:
       picked.append(t)
   iso = [datetime.utcfromtimestamp(t).strftime('%Y-%m-%dT%H:%M:%S.000Z') for t in reversed(picked)]
-  return {'times': iso, 'home': RADAR_HOME, 'width_km': RADAR_WIDTH_KM}
+  return {'times': iso}
 
 
 def radar_frame(t):
@@ -549,7 +549,9 @@ class Handler(BaseHTTPRequestHandler):
         self._send(502, str(e).encode(), 'text/plain')
     elif path == '/radar.json':
       data, _, _ = cached('radar', RADAR_TTL, load_radar_times)
-      self._send(200, json.dumps(data).encode(), 'application/json')
+      # Map settings come from config, not the cache, so a change shows up on restart.
+      body = {**data, 'home': RADAR_HOME, 'width_km': RADAR_WIDTH_KM}
+      self._send(200, json.dumps(body).encode(), 'application/json')
     elif path == '/radar/frame.png':
       t = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('t', [''])[0]
       times, _, _ = cached('radar', RADAR_TTL, load_radar_times)
