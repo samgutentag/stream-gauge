@@ -229,6 +229,23 @@
   .stack .cell.small .unit { font-size: 18px; }
   .stack .cell.small .minor { margin-top: 0; font-size: 18px; }
   @keyframes flash { 0% { opacity: 1; transform: scale(1.6); } 100% { opacity: 0.35; transform: scale(1); } }
+  /* Radar pop-up: /radar?card=N in a frame that slides up from the bottom edge now and then. */
+  #radar-pop {
+    position: absolute;
+    bottom: 40px;
+    border: 1px solid var(--edge);
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+    background: #05080b;
+    transform: translateY(calc(100% + 60px));
+    transition: transform 0.9s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  #radar-pop.show { transform: none; }
+  #radar-pop iframe { display: block; width: 100%; height: 100%; border: 0; }
+  #radar-pop[data-card="1"] { right: 40px; width: 720px; height: 405px; }
+  #radar-pop[data-card="2"] { right: 40px; width: 960px; height: 540px; }
+  #radar-pop[data-card="3"] { left: 40px; width: 1840px; height: 300px; }
 </style>
 </head>
 <body>
@@ -282,6 +299,7 @@
   <div class="minor" id="fc_next">--</div>
 </div>
 
+<div id="radar-pop" hidden><iframe id="radar-frame" title="Rain radar" scrolling="no"></iframe></div>
 <script src="/sun.js"></script>
 <script>
   const POLL_MS = 5000
@@ -382,6 +400,13 @@
   // A 6-hour block with at least this much rain counts as heavy. It's a starting
   // guess for when the channel surges; tune it against the data log after a storm.
   const HEAVY_IN = 0.25
+  // Radar pop-up timing. It comes up more often while a heavy rain block is due within RADAR_RUSH_HR.
+  const RADAR_DEFAULT_CARD = '1'
+  const RADAR_EVERY_MIN = 10
+  const RADAR_EVERY_RUSH_MIN = 5
+  const RADAR_RUSH_HR = 6
+  const RADAR_SHOW_S = 30
+  let radarRush = false
   const FORECAST_OLD_HR = 12
   const dayOf = (t) => new Date(t).toLocaleDateString([], { weekday: 'short' })
   const hourOf = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric' })
@@ -439,6 +464,7 @@
     $('fc_24').textContent = blocks.length ? next24.toFixed(2) : '--'
 
     const heavy = blocks.filter((b) => b.in >= HEAVY_IN)
+    radarRush = heavy.some((b) => b.t - now < RADAR_RUSH_HR * 3.6e6)
     const peak = heavy.reduce((a, b) => (!a || b.in > a.in ? b : a), null)
     if (!blocks.length) $('fc_next').textContent = 'forecast unavailable'
     else if (!peak) $('fc_next').textContent = 'No heavy rain in the next 3 days'
@@ -559,6 +585,37 @@
       line.append(c.querySelector('.big'), c.querySelector('.minor'))
       c.append(line)
       stack.append(c)
+    }
+  }
+
+  // Radar pop-up. ?radar=1, 2 or 3 picks the card (see CARDS in radar.html), ?radar=off hides
+  // it, and ?radar_test keeps it on screen for lining things up.
+  const params = new URLSearchParams(location.search)
+  const radarCard = ['1', '2', '3'].includes(params.get('radar')) ? params.get('radar')
+    : params.get('radar') === 'off' ? null : RADAR_DEFAULT_CARD
+  if (radarCard) {
+    const pop = $('radar-pop'), frame = $('radar-frame')
+    pop.dataset.card = radarCard
+    frame.src = `/radar?card=${radarCard}`
+    pop.hidden = false
+    const show = () => {
+      frame.contentWindow?.postMessage('restart', location.origin)
+      pop.classList.add('show')
+    }
+    if (params.has('radar_test')) {
+      pop.classList.add('show')
+    } else {
+      const cycle = () => {
+        const wait = (radarRush ? RADAR_EVERY_RUSH_MIN : RADAR_EVERY_MIN) * 60000
+        setTimeout(() => {
+          show()
+          setTimeout(() => {
+            pop.classList.remove('show')
+            cycle()
+          }, RADAR_SHOW_S * 1000)
+        }, wait)
+      }
+      cycle()
     }
   }
 

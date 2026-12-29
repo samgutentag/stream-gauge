@@ -10,16 +10,23 @@
     --text: #f2f5f7;
     --dim: #9fb0bc;
     --home: #ffd23f;
+    --w: 1920px;
+    --h: 1080px;
+    --scale-gradient: linear-gradient(to right,
+      #5085b7 0%, #58c1b8 12%, #30d65b 22%, #0caf11 34%, #0a730c 44%,
+      #84a004 52%, #f4ca17 62%, #f4b217 72%, #d00808 84%, #a90808 92%, #f174fd 100%);
   }
   html, body {
     margin: 0;
-    width: 1920px;
-    height: 1080px;
+    width: var(--w);
+    height: var(--h);
     overflow: hidden;
     background: #05080b;
     font-family: -apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif;
     color: var(--text);
   }
+  /* The map is always drawn at 1920x1080. A card shows part of it, scaled to fit. */
+  #map { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; }
   .layer { position: absolute; inset: 0; width: 1920px; height: 1080px; }
   /* USGS maps are light. Inverting the hydrography map gives black land, dark blue water
      and light rivers; the inverted relief map adds the mountains on top. */
@@ -70,12 +77,7 @@
   .ticks span.now { background: var(--text); }
 
   #legend-card { right: 40px; width: 460px; }
-  .scale {
-    height: 16px; border-radius: 8px; margin: 12px 0 8px;
-    background: linear-gradient(to right,
-      #5085b7 0%, #58c1b8 12%, #30d65b 22%, #0caf11 34%, #0a730c 44%,
-      #84a004 52%, #f4ca17 62%, #f4b217 72%, #d00808 84%, #a90808 92%, #f174fd 100%);
-  }
+  .scale { height: 16px; border-radius: 8px; margin: 12px 0 8px; background: var(--scale-gradient); }
   .scale-names { display: flex; justify-content: space-between; font-size: 20px; color: var(--dim); }
   .source { font-size: 15px; color: var(--dim); margin-top: 10px; opacity: 0.8; }
 
@@ -83,25 +85,64 @@
     position: absolute; left: 50%; top: 55%; transform: translate(-50%, -50%);
     font-size: 28px; color: var(--dim); text-shadow: 0 0 6px #000;
   }
+
+  /* Card mode (?card=N): a small window into the map for the overlay's pop-up. The page
+     itself is the card, so the overlay only has to place and animate the frame. */
+  .compact { display: none; }
+  html.mini .full { display: none; }
+  html.mini .compact { display: flex; }
+  html.mini body { background: #05080b; }
+  html.mini .home .dot { width: 12px; height: 12px; border-width: 2px; }
+  html.mini .home .ring { width: 12px; height: 12px; margin: -8px 0 0 -8px; border-width: 2px; }
+  html.mini .home .name { left: 18px; top: -11px; font-size: 18px; }
+  .strip {
+    position: absolute; left: 0; right: 0;
+    align-items: center; gap: 12px;
+    padding: 10px 14px;
+    font-size: 17px; white-space: nowrap;
+  }
+  .strip.top { top: 0; background: linear-gradient(rgba(5, 8, 11, 0.85), rgba(5, 8, 11, 0)); padding-bottom: 22px; }
+  .strip.bottom { bottom: 0; background: linear-gradient(rgba(5, 8, 11, 0), rgba(5, 8, 11, 0.85)); padding-top: 22px; }
+  .strip .label { font-size: 15px; }
+  .strip b { font-size: 22px; font-variant-numeric: tabular-nums; }
+  .strip .dim { color: var(--dim); }
+  .strip .spacer { flex: 1; }
+  .strip .mini-scale { width: 140px; height: 8px; border-radius: 4px; background: var(--scale-gradient); }
+  .strip .ticks { margin: 0; flex: 1; max-width: 220px; gap: 4px; }
+  .strip .ticks span { height: 4px; }
 </style>
 </head>
 <body>
-  <img id="hydro" class="layer" src="/radar/base/USGSHydroCached.png" alt="">
-  <img id="relief" class="layer" src="/radar/base/USGSShadedReliefOnly.png" alt="">
-  <div id="frames"></div>
+  <div id="map">
+    <img id="hydro" class="layer" src="/radar/base/USGSHydroCached.png" alt="">
+    <img id="relief" class="layer" src="/radar/base/USGSShadedReliefOnly.png" alt="">
+    <div id="frames"></div>
+  </div>
   <div class="home" id="home"><div class="ring"></div><div class="dot"></div><div class="name">Creek cam</div></div>
 
-  <div class="card" id="clock-card">
+  <div class="card full" id="clock-card">
     <div class="label">Rain radar · past hour</div>
     <div><span id="clock">--</span><span id="ago"></span></div>
     <div class="ticks" id="ticks"></div>
   </div>
 
-  <div class="card" id="legend-card">
+  <div class="card full" id="legend-card">
     <div class="label">Rain intensity</div>
     <div class="scale"></div>
     <div class="scale-names"><span>Light</span><span>Moderate</span><span>Heavy</span><span>Extreme</span></div>
     <div class="source">NOAA MRMS radar · USGS National Map</div>
+  </div>
+
+  <div class="strip top compact">
+    <span class="label">Rain radar</span>
+    <b id="c-clock">--</b><span class="dim" id="c-ago"></span>
+    <span class="spacer"></span>
+    <div class="ticks" id="c-ticks"></div>
+  </div>
+  <div class="strip bottom compact">
+    <span class="dim">Light</span><div class="mini-scale"></div><span class="dim">Heavy</span>
+    <span class="spacer"></span>
+    <span class="dim" style="font-size: 13px">NOAA · USGS</span>
   </div>
 
   <div id="status">Loading radar…</div>
@@ -111,24 +152,42 @@
   const HOLD_MS = 2500
   const REFRESH_MS = 60000
 
-  const framesEl = document.getElementById('frames')
-  const ticksEl = document.getElementById('ticks')
-  const clockEl = document.getElementById('clock')
-  const agoEl = document.getElementById('ago')
-  const statusEl = document.getElementById('status')
+  // Pop-up card sizes and which part of the 1920x1080 map each one shows [x, y, w, h].
+  // The camera sits at about (1440, 389) on the full map, with the ocean to its west and southwest.
+  const CARDS = {
+    1: { w: 720, h: 405, crop: [0, 0, 1920, 1080] },     // small corner card, the whole map
+    2: { w: 960, h: 540, crop: [540, 140, 1440, 810] },  // large corner card, zoomed toward the camera
+    3: { w: 1840, h: 300, crop: [0, 236, 1920, 313] },   // ribbon across the bottom, west to the camera
+  }
+  const card = CARDS[new URLSearchParams(location.search).get('card')] || null
+
+  const $ = (id) => document.getElementById(id)
+  const framesEl = $('frames')
+  const statusEl = $('status')
 
   let frames = []   // [{ t, img }]
-  let index = 0
+  let index = -1
   let timer = null
+  let view = { k: 1, x: 0, y: 0 }
+
+  if (card) {
+    const [x, y, w] = card.crop
+    view = { k: card.w / w, x, y }
+    const root = document.documentElement
+    root.classList.add('mini')
+    root.style.setProperty('--w', `${card.w}px`)
+    root.style.setProperty('--h', `${card.h}px`)
+    $('map').style.transform = `scale(${view.k}) translate(${-x}px, ${-y}px)`
+  }
 
   function fmtTime(t) {
     return new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
   }
 
   function placeHome(home) {
-    const el = document.getElementById('home')
-    el.style.left = `${home[0] * 1920}px`
-    el.style.top = `${home[1] * 1080}px`
+    const el = $('home')
+    el.style.left = `${(home[0] * 1920 - view.x) * view.k}px`
+    el.style.top = `${(home[1] * 1080 - view.y) * view.k}px`
   }
 
   function loadImage(t) {
@@ -174,7 +233,7 @@
     frames = next
     if (frames.length) {
       statusEl.textContent = ''
-      ticksEl.innerHTML = frames.map(() => '<span></span>').join('')
+      for (const id of ['ticks', 'c-ticks']) $(id).innerHTML = frames.map(() => '<span></span>').join('')
       if (!timer) step()
     }
   }
@@ -182,12 +241,15 @@
   function show(i) {
     frames.forEach((f, j) => f.img.classList.toggle('on', j === i))
     const f = frames[i]
-    clockEl.textContent = fmtTime(f.t)
     const mins = Math.round((Date.now() - new Date(f.t)) / 60000)
-    agoEl.textContent = mins <= 1 ? 'latest' : `${mins} min ago`
-    ;[...ticksEl.children].forEach((s, j) => {
-      s.className = j === i ? 'now' : j < i ? 'done' : ''
-    })
+    const ago = mins <= 1 ? 'latest' : `${mins} min ago`
+    $('clock').textContent = $('c-clock').textContent = fmtTime(f.t)
+    $('ago').textContent = $('c-ago').textContent = ago
+    for (const id of ['ticks', 'c-ticks']) {
+      ;[...$(id).children].forEach((s, j) => {
+        s.className = j === i ? 'now' : j < i ? 'done' : ''
+      })
+    }
   }
 
   function step() {
@@ -199,6 +261,14 @@
     show(index)
     timer = setTimeout(step, index === frames.length - 1 ? HOLD_MS : FRAME_MS)
   }
+
+  // The overlay sends 'restart' each time the pop-up opens, so viewers see the loop from the start.
+  window.addEventListener('message', (e) => {
+    if (e.origin !== location.origin || e.data !== 'restart' || !frames.length) return
+    clearTimeout(timer)
+    index = -1
+    step()
+  })
 
   refresh()
   setInterval(refresh, REFRESH_MS)

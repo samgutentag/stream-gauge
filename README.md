@@ -105,6 +105,8 @@ The server saves the last good data to `.cache/last_good.json`, so a restart dur
 
 `http://localhost:8765/radar` is a full-screen rain radar loop of the past hour, with the camera in the upper right so storms coming from the west and southwest show early, plus the time of each frame and an intensity scale along the bottom. The top is left clear for the overlay. To use it in OBS, add a 1920x1080 Browser Source pointing at `/radar` under the overlay's Browser Source, in a scene of its own or in place of the camera.
 
+The overlay also pops up a small radar card on its own: every 10 minutes for 30 seconds, and every 5 minutes while a heavy rain block is due within 6 hours. Add `?radar=1`, `2` or `3` to the overlay URL to pick the card (small corner, large corner, or a ribbon across the bottom), `?radar=off` to turn it off, or `?radar_test` to keep it on screen while you line things up.
+
 The radar is NOAA's MRMS base reflectivity from its [public map service][mrms], a new frame about every 2 minutes, and the page shows one every 6 minutes. The base map is the [USGS National Map][national-map], fetched once and kept in `.cache/radar/`. Neither needs a key.
 
 ## Data Log
