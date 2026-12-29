@@ -157,7 +157,7 @@
   const CARDS = {
     1: { w: 720, h: 405, crop: [0, 0, 1920, 1080] },     // small corner card, the whole map
     2: { w: 960, h: 540, crop: [540, 140, 1440, 810] },  // large corner card, zoomed toward the camera
-    3: { w: 920, h: 300, crop: [400, 230, 1220, 398] },   // ribbon on the bottom left half, west to the camera
+    3: { w: 640, h: 300, crop: [880, 239, 800, 375] },    // bottom left third, just west of the camera
   }
   const card = CARDS[new URLSearchParams(location.search).get('card')] || null
 
