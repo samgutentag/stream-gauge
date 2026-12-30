@@ -209,6 +209,11 @@
   :root[data-layout="b"] .cell.fc .big { color: var(--rain); }
   :root[data-layout="b"] .cell.fc .label { display: flex; align-items: center; gap: 10px; }
   :root[data-layout="b"] .cell.fc .alert { margin: 0; padding: 1px 8px; font-size: 14px; border-radius: 6px; }
+  /* Long alert names (Coastal Flood Advisory) shrink to fit beside the label instead of
+     pushing into the next cell; fitAlert() steps the font down, ellipsis is the last resort. */
+  :root[data-layout="b"] .cell.fc { min-width: 0; }
+  :root[data-layout="b"] .cell.fc .label { white-space: nowrap; min-width: 0; }
+  :root[data-layout="b"] .cell.fc .alert { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
   :root[data-layout="b"] .cell.fc .fc-row .minor { font-size: 18px; }
   :root[data-layout="b"] .cell.fc svg.chart.fc { height: 40px; }
   :root[data-layout="b"] .cell.fc.old .label { color: var(--warn); }
@@ -413,6 +418,18 @@
   const RADAR_WATCH_IN = 0.05
   const RADAR_RUSH_HR = 6
   const RADAR_HEAVY_RATE = 0.25
+  // Steps the alert tag's font down until the full name fits its cell (layout b only).
+  const fitAlert = (box) => {
+    box.style.fontSize = ''
+    box.style.letterSpacing = ''
+    if (document.documentElement.dataset.layout !== 'b') return
+    let size = 14
+    while (box.scrollWidth > box.clientWidth && size > 11) {
+      size -= 0.5
+      box.style.fontSize = `${size}px`
+      box.style.letterSpacing = '0.02em'
+    }
+  }
   const storm = { rainNow: 0, rainSoon: 0, heavySoon: false, alert: false }
   const radarMode = () => {
     if (storm.heavySoon || storm.rainNow >= RADAR_HEAVY_RATE) return 'rush'
@@ -495,6 +512,7 @@
     if (alert) {
       const ends = alert.ends ? `<span class="alert-ends"> until ${dayOf(alert.ends)} ${hourOf(alert.ends)}</span>` : ''
       box.innerHTML = `${alert.event}${ends}`
+      fitAlert(box)
     }
 
     const age = f?.updated ? ageMinutes(f.updated) / 60 : null
