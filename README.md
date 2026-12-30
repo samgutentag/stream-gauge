@@ -8,6 +8,8 @@ A data overlay for a live stream of the creek behind my house. It adds the downs
 
 **Watch:** [48 hours of a storm in 2 minutes][timelapse-video], a 4K timelapse made with [`timelapse.py`](#timelapse).
 
+**Going live for a storm:** the printable [go-live checklist](docs/go-live.html) covers the server, OBS, and the YouTube settings in order.
+
 ## Architecture
 
 ```mermaid

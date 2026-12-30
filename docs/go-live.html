@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<!--
+  Canonical print-ready HTML document template for Sam.
+  Source of truth for ALL standalone HTML docs authored under ~/Developer
+  (reports, specs, notes, briefs, study guides, checklists, reference).
+
+  Referenced by ~/.claude/CLAUDE.md > Document Format.
+
+  RULES FOR CLAUDE:
+  - Use the <style> block, the #theme-toggle button, and the theme <script>
+    VERBATIM. Do not restyle, rename variables, reorder, or regenerate them
+    from memory. They must look and behave identically in every document.
+  - Only replace the <title>, the visible content between the markers, and
+    (if needed) ADD new content-specific classes at the END of the <style>
+    block. Never edit the theme variables or the toggle chrome.
+  - The base rules already encode Sam's conventions: serif body, system-sans
+    headings, minimal color, page-break-friendly, no external assets.
+  - No em dashes in the content. Preserve any verbatim quoted text exactly.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Storm stream go-live checklist</title>
+<style>
+  /* ===== THEME CHROME — DO NOT EDIT (keep identical across all docs) ===== */
+  :root {
+    --bg: #fff;
+    --text: #1a1a1a;
+    --heading: #111;
+    --muted: #555;
+    --muted2: #444;
+    --faint: #666;
+    --rule: #ddd;
+    --dot: #e2e2e2;
+    --code-bg: #f2f2f2;
+    --setup-bg: #f6f6f4;
+    --setup-border: #e0e0dc;
+    --watch-bg: #fbf7ec;
+    --watch-border: #b58900;
+    --btn-bg: #f0f0ee;
+    --btn-border: #ccc;
+    --accent: #c9a227;
+  }
+  html[data-theme="dark"] {
+    --bg: #17191d;
+    --text: #cfd2d6;
+    --heading: #f1f2f4;
+    --muted: #9aa0a6;
+    --muted2: #b3b8bd;
+    --faint: #888e94;
+    --rule: #34383e;
+    --dot: #2b2f34;
+    --code-bg: #262a30;
+    --setup-bg: #1e2126;
+    --setup-border: #34383e;
+    --watch-bg: #241f14;
+    --watch-border: #c9a227;
+    --btn-bg: #23262b;
+    --btn-border: #3a3f45;
+  }
+  #theme-toggle {
+    position: fixed;
+    top: 1rem;
+    right: 1rem;
+    font-family: system-ui, sans-serif;
+    font-size: 0.85rem;
+    color: var(--text);
+    background: var(--btn-bg);
+    border: 1px solid var(--btn-border);
+    border-radius: 6px;
+    padding: 0.4rem 0.7rem;
+    cursor: pointer;
+    z-index: 10;
+  }
+  #theme-toggle:hover { border-color: var(--faint); }
+  /* ===== END THEME CHROME ===== */
+
+  /* ===== BASE DOCUMENT STYLE (Sam's standing conventions) ===== */
+  body {
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 16px;
+    line-height: 1.55;
+    color: var(--text);
+    max-width: 46rem;
+    margin: 2.5rem auto;
+    padding: 0 1.5rem;
+    background: var(--bg);
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  h1, h2, h3 {
+    font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+    line-height: 1.25;
+    color: var(--heading);
+  }
+  h1 { font-size: 1.7rem; margin: 0 0 0.25rem; }
+  h2 {
+    font-size: 1.2rem;
+    margin: 2.2rem 0 0.6rem;
+    padding-bottom: 0.3rem;
+    border-bottom: 1px solid var(--rule);
+    page-break-after: avoid;
+  }
+  h3 { font-size: 1.02rem; margin: 1.5rem 0 0.4rem; }
+  p, li { color: var(--text); }
+  a { color: inherit; text-decoration: underline; text-decoration-color: var(--accent); }
+  code {
+    font-family: 'SF Mono', ui-monospace, Menlo, monospace;
+    font-size: 0.85em;
+    background: var(--code-bg);
+    padding: 0.1em 0.35em;
+    border-radius: 3px;
+  }
+  pre {
+    background: var(--code-bg);
+    padding: 0.9rem 1.1rem;
+    border-radius: 6px;
+    overflow-x: auto;
+    page-break-inside: avoid;
+  }
+  pre code { background: none; padding: 0; }
+  blockquote {
+    border-left: 3px solid var(--watch-border);
+    background: var(--watch-bg);
+    margin: 0.8rem 0;
+    padding: 0.7rem 0.9rem;
+    page-break-inside: avoid;
+  }
+  table { border-collapse: collapse; width: 100%; margin: 0.8rem 0; page-break-inside: avoid; }
+  th, td { border: 1px solid var(--rule); padding: 0.45rem 0.7rem; text-align: left; font-size: 0.95rem; }
+  th { font-family: system-ui, sans-serif; }
+  .meta { margin-top: 2.5rem; color: var(--faint); font-size: 0.85rem; font-family: system-ui, sans-serif; }
+  /* ===== END BASE ===== */
+
+  /* ===== PRINT: force clean light, hide the toggle ===== */
+  @media print {
+    :root { --bg:#fff; --text:#1a1a1a; --heading:#111; --setup-bg:#f6f6f4; --watch-bg:#fbf7ec; --code-bg:#f2f2f2; }
+    body { margin: 0; font-size: 12pt; }
+    blockquote, pre { background: none; }
+    #theme-toggle { display: none; }
+  }
+
+  /* ===== Document-specific styles may be ADDED below this line ===== */
+  ul.check { list-style: none; padding-left: 0; }
+  ul.check > li { position: relative; padding-left: 1.9rem; margin: 0.55rem 0; page-break-inside: avoid; }
+  ul.check > li::before { content: ''; position: absolute; left: 0; top: 0.25em; width: 0.95em; height: 0.95em;
+    border: 1.5px solid var(--muted); border-radius: 3px; }
+  .when { font-family: system-ui, sans-serif; font-size: 0.8rem; color: var(--faint); text-transform: uppercase; letter-spacing: 0.06em; }
+  .field { border: 1px solid var(--rule); border-radius: 6px; padding: 0.7rem 0.9rem; margin: 0.4rem 0 1rem; page-break-inside: avoid; }
+  .field .label { font-family: system-ui, sans-serif; font-size: 0.8rem; color: var(--faint); margin-bottom: 0.3rem; }
+  .blank { display: inline-block; min-width: 7rem; border-bottom: 1px solid var(--muted); }
+</style>
+</head>
+<body>
+
+<button id="theme-toggle" type="button" aria-label="Toggle dark mode">Light mode</button>
+
+<!-- ===== CONTENT START ===== -->
+<h1>Storm stream go-live checklist</h1>
+<p class="when">stream-gauge · OBS to YouTube · about 10 minutes, plus the server head start</p>
+
+<p>The steps to take the creek cam live for a storm, in order. OBS creates the YouTube broadcast itself (Manage Broadcast), so YouTube Studio is only for the Auto-stop setting and a final check.</p>
+
+<h2>Hours before the storm</h2>
+<ul class="check">
+  <li><b>Start the server</b> in its own terminal, so the gauge and rain charts have history by the time you go live:
+    <pre><code>cd ~/Developer/stream-gauge && caffeinate -i python3 server.py</code></pre>
+    <code>caffeinate</code> keeps the Mac awake for as long as the server runs.</li>
+  <li><b>Open <code>http://localhost:8765/</code></b> in a browser and check that the card steps through the gauge, rain, storm total and forecast, with no red status dot.</li>
+  <li><b>Refresh the overlay in OBS:</b> right-click the browser source, Properties, <b>Refresh cache of current page</b>. Do this after any update to the overlay, too.</li>
+</ul>
+
+<h2>Go live</h2>
+<ul class="check">
+  <li><b>In OBS, click Manage Broadcast</b> (under Controls). If it isn't there: Settings, Stream, Service YouTube, <b>Connect Account</b>.</li>
+  <li><b>Remember these settings</b> is checked, so next time only the dates change.</li>
+  <li><b>Title</b>, with this storm's dates:
+    <div class="field"><div class="label">Last used</div>LIVE: Santa Barbara Rain Live Stream - Atascadero Creek, December 30 to January 1</div>
+    <div class="field"><div class="label">This storm</div>LIVE: Santa Barbara Rain Live Stream - Atascadero Creek, <span class="blank">&nbsp;</span> to <span class="blank">&nbsp;</span></div></li>
+  <li><b>Description</b>, with this storm's days:
+    <div class="field"><div class="label">Last used</div>There's a concrete flood channel behind my house in Santa Barbara that feeds into Atascadero Creek. Most of the year it's a trickle. A storm is coming through from Wednesday to Friday, and this stream shows the channel live, with rain and creek data on screen.</div></li>
+  <li><b>Privacy</b> Public, <b>Category</b> News &amp; Politics, <b>Not made for kids</b>, <b>Latency</b> Normal, <b>Enable DVR</b> checked (phone viewers can scrub back to watch the water rise).</li>
+  <li><b>Thumbnail:</b> Select file, then Cmd+Shift+G and paste
+    <code>~/Movies/stream-gauge-live/youtube-thumbnail-live.png</code></li>
+  <li><b>Click Create broadcast and start streaming.</b></li>
+</ul>
+
+<h2>Right after going live</h2>
+<ul class="check">
+  <li><b>Open the Live Control Room</b> at <code>youtube.com/livestreaming</code>.</li>
+  <li><b>Turn Auto-stop off:</b> Edit, Settings, Auto-stop off, Save. OBS's window has no Auto-stop setting, so check it on every new broadcast. With it on, a few minutes without internet ends the broadcast for good, which is what happened at 3:57 AM on Dec 30.</li>
+  <li><b>Check the preview</b> is moving and Studio says Live.</li>
+</ul>
+
+<h2>If the stream drops</h2>
+<ul class="check">
+  <li><b>Look at Studio first.</b> If the broadcast still says Live or "waiting for data", OBS reconnects on its own once the internet is back. Leave it.</li>
+  <li><b>If Studio says Ended,</b> click Stop Streaming in OBS and start over at "Go live". An ended broadcast can't be reopened.</li>
+  <li><b>If the overlay shows a red dot or old data,</b> check the server terminal is still running. Restart it with the same command; OBS keeps streaming the camera in the meantime.</li>
+</ul>
+
+<h2>When the storm is over</h2>
+<ul class="check">
+  <li><b>Stop Streaming in OBS,</b> then <b>End stream</b> in the Live Control Room.</li>
+  <li><b>Stop the server</b> with Ctrl+C. Its data log stays in <code>.cache/log/</code> for tuning before the next storm.</li>
+</ul>
+
+<p class="meta">Overlay options, if needed: <code>?layout=b</code> brings back the full top bar; <code>?radar=off</code> drops the radar step.</p>
+<!-- ===== CONTENT END ===== -->
+
+<script>
+  /* ===== THEME SCRIPT — DO NOT EDIT (keep identical across all docs) ===== */
+  (function () {
+    var root = document.documentElement;
+    var btn = document.getElementById('theme-toggle');
+    var stored = null;
+    try { stored = localStorage.getItem('doc-theme'); } catch (e) {}
+    var systemDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    var theme = stored || (systemDark ? 'dark' : 'light');
+
+    function apply(t) {
+      root.setAttribute('data-theme', t);
+      btn.textContent = t === 'dark' ? 'Light mode' : 'Dark mode';
+    }
+    apply(theme);
+
+    btn.addEventListener('click', function () {
+      theme = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      apply(theme);
+      try { localStorage.setItem('doc-theme', theme); } catch (e) {}
+    });
+  })();
+  /* ===== END THEME SCRIPT ===== */
+</script>
+
+</body>
+</html>
