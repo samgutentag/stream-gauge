@@ -274,6 +274,12 @@
   #seq .s-unit { font-size: 52px; font-weight: 600; color: var(--dim); margin-left: 10px; }
   #seq .s-sub { font-size: 36px; font-weight: 600; color: var(--dim); margin-top: 8px; white-space: nowrap; }
   #seq .s-sub.old { color: var(--warn); }
+  /* Next 2 hours of rain in 15-minute bars. Full height is heavy rain (0.30 in/hr). */
+  #seq .bars { display: inline-flex; align-items: flex-end; gap: 5px; height: 40px; margin-right: 16px; vertical-align: -4px; }
+  #seq .bars i { width: 16px; min-height: 4px; border-radius: 3px; background: var(--rain); opacity: 0.35; }
+  #seq .bars i.light { opacity: 0.6; }
+  #seq .bars i.moderate { opacity: 1; }
+  #seq .bars i.heavy { opacity: 1; background: var(--up); }
   #seq .water { color: var(--water); }
   #seq .rain { color: var(--rain); }
   #seq .warn { color: var(--up); }
@@ -489,6 +495,7 @@
   // A 6-hour block with at least this much rain counts as heavy. It's a starting
   // guess for when the channel surges; tune it against the data log after a storm.
   const HEAVY_IN = 0.25
+  const MODERATE_RATE = 0.1
   // Radar pop-up. It only comes up around storms: every RADAR_EVERY_MIN while it's raining, a
   // flood alert is out, or at least RADAR_WATCH_IN is forecast in the next RADAR_WATCH_HR.
   // Every RADAR_EVERY_RUSH_MIN while a heavy block is due within RADAR_RUSH_HR or rain is
@@ -583,15 +590,24 @@
     const heavy = blocks.filter((b) => b.in >= HEAVY_IN)
     storm.heavySoon = heavy.some((b) => b.t - now < RADAR_RUSH_HR * 3.6e6)
     storm.alert = (f?.alerts || []).length > 0
-    const peak = heavy.reduce((a, b) => (!a || b.in > a.in ? b : a), null)
-    vals.heavy = heavy[0] || null
-    vals.peak = peak
+    // Layout c's forecast step: the 6-hour block with the hardest average rain, if that is at
+    // least moderate (NWS: 0.10 in/hr). A block already under way only counts while it is
+    // actually raining, so the card never says "Now" over a dry channel.
+    let soon = f?.soon
+    if (params.has('soon_test')) soon = [0, 0, 0.005, 0.015, 0.03, 0.06, 0.09, 0.05].map((v, i) => ({ t: now + i * 9e5, in: v }))
+    vals.soon = Array.isArray(soon) && soon.length ? soon : null
+    vals.soonTotal = vals.soon ? vals.soon.reduce((a, x) => a + x.in, 0) : null
+    const raining = storm.rainNow > 0 || (vals.soonTotal ?? 0) > 0
+    vals.hardest = blocks
+      .filter((b) => b.in / b.hours >= MODERATE_RATE && (b.t > now || raining))
+      .reduce((a, b) => (!a || b.in / b.hours > a.in / a.hours ? b : a), null)
+    vals.anyRain = blocks.some((b) => b.in >= 0.01)
     if (!blocks.length) $('fc_next').textContent = 'forecast unavailable'
-    else if (!peak) $('fc_next').textContent = 'No heavy rain in the next 3 days'
+    else if (!vals.hardest) $('fc_next').textContent = vals.anyRain ? 'Only light rain in the next 3 days' : 'No rain in the next 3 days'
     else {
-      const first = heavy[0]
-      const start = first.t <= now ? 'Heavy rain now' : `Heavy rain from <b>${dayOf(first.t)} ${hourOf(first.t)}</b>`
-      $('fc_next').innerHTML = `${start} · peak ${blockText(peak)}, ${peak.in.toFixed(2)} in`
+      const h = vals.hardest
+      const when = h.t <= now ? 'now' : `<b>${dayOf(h.t)} ${hourOf(h.t)}</b>`
+      $('fc_next').innerHTML = `Hardest rain ${when} · ~${(h.in / h.hours).toFixed(2)} in/hr, ${h.in.toFixed(2)} in`
     }
 
     // NWS lists alerts in issue order, so a minor Coastal Flood Advisory can sit ahead of a
@@ -778,18 +794,36 @@
     })
   }
 
+  const soonBars = (soon) => {
+    const box = document.createElement('span')
+    box.className = 'bars'
+    box.innerHTML = soon.map((x) => {
+      const rate = x.in * 4
+      const cls = rate === 0 ? '' : rate < MODERATE_RATE ? 'light' : rate <= 0.3 ? 'moderate' : 'heavy'
+      return `<i class="${cls}" style="height: ${Math.min(1, rate / 0.3) * 100}%"></i>`
+    }).join('')
+    return box
+  }
+
   const seqSteps = (withRadar) => {
     const more = vals.more == null ? 'forecast unavailable'
       : vals.more >= 0.05 ? `~${vals.more.toFixed(1)} in more forecast` : 'No more rain forecast'
     const now = Date.now()
-    const heavy = vals.heavy
-      ? { id: 'heavy', label: 'Heavy rain', num: vals.heavy.t <= now ? 'Now' : `${dayOf(vals.heavy.t)} ${hourOf(vals.heavy.t)}`,
-          unit: '', cls: 'warn', time: true, sub: vals.peak ? `peak ${dayOf(vals.peak.t)} ${hourOf(vals.peak.t)}, ${vals.peak.in.toFixed(2)} in` : '' }
+    const h = vals.hardest
+    const heavy = h
+      ? { id: 'heavy', label: 'Hardest rain', num: h.t <= now ? 'Now' : `${dayOf(h.t)} ${hourOf(h.t)}`,
+          unit: '', cls: 'warn', time: true,
+          sub: `~${(h.in / h.hours).toFixed(2)} in/hr · ${h.in.toFixed(2)} in over ${Math.round(h.hours)} hrs` }
       : { id: 'heavy', label: 'Next 24 hours', num: vals.next24 == null ? '--' : vals.next24.toFixed(2), unit: 'in', cls: 'rain',
-          sub: vals.next24 == null ? 'forecast unavailable' : 'No heavy rain in 3 days' }
+          sub: vals.next24 == null ? 'forecast unavailable' : vals.anyRain ? 'Only light rain in 3 days' : 'No rain in 3 days' }
+    // Rain now: the word goes up in the label so the line below can hold the next 2 hours.
+    const word = vals.rainWord && !['Not raining', 'station offline'].includes(vals.rainWord) ? ` · ${vals.rainWord.split(' ')[0]}` : ''
+    const soonText = vals.soonTotal == null ? null
+      : vals.soonTotal < 0.005 ? 'Dry next 2 hrs' : `${vals.soonTotal.toFixed(2)} in next 2 hrs`
     const list = [
       { id: 'level', label: 'Downstream gauge', num: vals.level ?? '--', unit: 'ft', cls: 'water', sub: vals.levelSub, old: vals.levelOld },
-      { id: 'rain', label: 'Rain now', num: vals.rain ?? '--', unit: 'in/hr', cls: 'rain', sub: vals.rainWord, old: vals.wxOld },
+      { id: 'rain', label: `Rain now${word}`, num: vals.rain ?? '--', unit: 'in/hr', cls: 'rain',
+        sub: soonText ?? vals.rainWord, bars: soonText ? vals.soon : null, old: vals.wxOld },
       { id: 'storm', label: 'Storm so far', num: vals.total ?? '--', unit: 'in', cls: 'rain', sub: more, old: vals.wxOld },
       heavy,
     ]
@@ -863,6 +897,7 @@
         $('s-label').textContent = st.label
         $('s-unit').textContent = st.unit
         $('s-sub').textContent = st.old || st.sub || ''
+        if (st.bars && !st.old) $('s-sub').prepend(soonBars(st.bars))
         $('s-sub').classList.toggle('old', !!st.old)
       }
       if (!fade) { text(); return }
