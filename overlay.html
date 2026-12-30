@@ -831,17 +831,26 @@
   if (layout === 'c') {
     const seq = $('seq')
     $('s-pulse').append($('pulse'))
+    // The radar page only exists from the step before it (so its frames are loaded when it
+    // comes up) to the end of its own step. The rest of the loop OBS draws no radar at all.
+    const radarOn = params.get('radar') !== 'off'
     let radarFrame = null
-    if (params.get('radar') !== 'off') {
+    const mountRadar = () => {
+      if (radarFrame) return false
       radarFrame = document.createElement('iframe')
       radarFrame.title = 'Rain radar'
       radarFrame.scrolling = 'no'
       radarFrame.src = '/radar?card=3&big'
       seq.append(radarFrame)
+      return true
+    }
+    const dropRadar = () => {
+      radarFrame?.remove()
+      radarFrame = null
     }
     const hold = params.get('hold')
     if (params.has('still')) document.documentElement.classList.add('still')
-    const withRadar = () => !!radarFrame && (hold === 'radar' || radarInSeq())
+    const withRadar = () => radarOn && (hold === 'radar' || radarInSeq())
 
     const paint = (st, list, fade) => {
       $('s-dots').innerHTML = list.map((x) => `<i class="${x.id === st.id ? 'on' : ''}"></i>`).join('')
@@ -878,7 +887,12 @@
       const changed = st.id !== seqId
       const first = seqId == null
       seqId = st.id
-      if (st.id === 'radar' && changed) radarFrame.contentWindow?.postMessage('restart', location.origin)
+      const next = list[(list.indexOf(st) + 1) % list.length]
+      if (st.id === 'radar') {
+        // A frame mounted during the last step has already played a few seconds: rewind it.
+        if (!mountRadar() && changed) radarFrame.contentWindow?.postMessage('restart', location.origin)
+      } else if (next.id === 'radar' && !hold) mountRadar()
+      else dropRadar()
       paint(st, list, changed && !first)
       setTimeout(advance, (st.id === 'radar' ? RADAR_STEP_S : STEP_S) * 1000)
     }
