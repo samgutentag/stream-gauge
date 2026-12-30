@@ -298,10 +298,10 @@
   #wx .temp { font-size: 34px; font-weight: 700; font-variant-numeric: tabular-nums; }
   #wx .alert-out { display: inline-flex; align-items: center; gap: 10px; max-width: 0; overflow: hidden; opacity: 0;
     transition: max-width 1.2s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.6s, margin 1.2s; }
-  #wx.alerting .alert-out { max-width: 480px; opacity: 1; margin-left: 12px; }
+  #wx.alerting .alert-out { opacity: 1; margin-left: 12px; } /* max-width set by fitWx() */
   #wx .tag { background: #e5332a; color: #fff; font-size: 24px; font-weight: 800; letter-spacing: 0.06em;
     text-transform: uppercase; padding: 4px 12px; border-radius: 9px; }
-  #wx .until { font-size: 26px; font-weight: 700; }
+  #wx .until { color: var(--text); font-weight: 700; }
   #wx .src { display: inline-block; margin-top: 8px; border-radius: 12px; padding: 4px 12px; font-size: 24px; font-weight: 600;
     color: var(--dim); opacity: 0; transition: opacity 0.6s 0.8s, background-color 2s, color 2s, border-color 2s; }
   #wx .src b { color: var(--text); }
@@ -369,8 +369,8 @@
   <span id="s-pulse"></span>
 </div>
 <div id="wx">
-  <div class="pill"><span class="temp"><span id="wx-temp">--</span>°F</span><span class="alert-out"><span class="tag" id="wx-event"></span><span class="until" id="wx-until"></span></span></div><br>
-  <div class="src">Source: NWS · <b>weather.gov/lox</b></div>
+  <div class="pill"><span class="temp"><span id="wx-temp">--</span>°F</span><span class="alert-out"><span class="tag" id="wx-event"></span></span></div><br>
+  <div class="src"><span class="until" id="wx-until"></span>Source: NWS · <b>weather.gov/lox</b></div>
 </div>
 
 <div id="radar-pop" hidden><iframe id="radar-frame" title="Rain radar" scrolling="no"></iframe></div>
@@ -594,7 +594,10 @@
       $('fc_next').innerHTML = `${start} · peak ${blockText(peak)}, ${peak.in.toFixed(2)} in`
     }
 
-    const alert = (f?.alerts || [])[0]
+    // NWS lists alerts in issue order, so a minor Coastal Flood Advisory can sit ahead of a
+    // Flood Watch. Show the most severe one.
+    const RANK = { Extreme: 4, Severe: 3, Moderate: 2, Minor: 1 }
+    const alert = [...(f?.alerts || [])].sort((x, y) => (RANK[y.severity] || 0) - (RANK[x.severity] || 0))[0]
     vals.alert = alert || null
     const box = $('fc_alert')
     box.hidden = !alert
@@ -800,8 +803,27 @@
     $('wx').classList.toggle('alerting', !!a)
     if (a) {
       $('wx-event').textContent = a.event
-      $('wx-until').textContent = a.ends ? `until ${dayOf(a.ends)} ${hourOf(a.ends)}` : ''
+      $('wx-until').textContent = a.ends ? `Until ${dayOf(a.ends)} ${hourOf(a.ends)} · ` : ''
     }
+    fitWx()
+  }
+  // The chip lives in the bottom-left grass triangle, (0,765) to (985,1080) on a 1920x1080
+  // frame, so its right edge has to stay left of that slope at the pill's top. Long names
+  // (Coastal Flood Advisory) step the tag font down; the clip is the last resort.
+  const fitWx = () => {
+    const out = document.querySelector('#wx .alert-out'), tag = $('wx-event')
+    const pill = document.querySelector('#wx .pill'), temp = document.querySelector('#wx .temp')
+    tag.style.fontSize = ''
+    if (!$('wx').classList.contains('alerting')) { out.style.maxWidth = ''; return }
+    const k = innerHeight / 1080
+    const edge = (pill.getBoundingClientRect().top / k - 765) * 985 / 315 * k
+    const room = Math.max(0, edge - temp.getBoundingClientRect().right - 12 - 14 * k)
+    let size = 24
+    while (out.scrollWidth > room && size > 16) {
+      size -= 1
+      tag.style.fontSize = `${size}px`
+    }
+    out.style.maxWidth = `${Math.min(out.scrollWidth, room)}px`
   }
 
   let seqId = null
