@@ -345,6 +345,26 @@ def load_forecast():
   return {'updated': grid.get('updateTime'), 'rain': rain}
 
 
+# NWS only forecasts rain amounts in 6-hour blocks, too coarse for "is it about to rain".
+# Open-Meteo's 15-minute precipitation (HRRR-based for the US, no key) fills in the next 2 hours.
+NOWCAST_TTL = 600
+NOWCAST_SLOTS = 8
+
+
+def load_nowcast():
+  """Expected rain in each 15-minute slot over the next 2 hours, starting with the current one."""
+  lat, lon = NWS_POINT.split(',')
+  raw = fetch_json('https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lon
+                   + '&minutely_15=precipitation&forecast_minutely_15=12&precipitation_unit=inch'
+                   + '&timeformat=unixtime&timezone=GMT', timeout=20)['minutely_15']
+  now = time.time()
+  soon = [{'t': t * 1000, 'in': round(v, 3)} for t, v in zip(raw['time'], raw['precipitation'])
+          if v is not None and t + 900 > now][:NOWCAST_SLOTS]
+  if not soon:
+    raise RuntimeError('Open-Meteo has no 15-minute rain for the next 2 hours')
+  return {'soon': soon}
+
+
 def load_alerts():
   """Active NWS flood alerts for NWS_POINT (Flood Watch, Flash Flood Warning and so on)."""
   raw = fetch_json(f'https://api.weather.gov/alerts/active?point={NWS_POINT}', NWS_HEADERS, timeout=20)
@@ -578,10 +598,11 @@ class Handler(BaseHTTPRequestHandler):
       weather, weather_at, weather_next = cached('ha', HA_TTL, load_weather)
       forecast, forecast_at, _ = cached('nws', FORECAST_TTL, load_forecast)
       alerts, _, _ = cached('nws_alerts', ALERTS_TTL, load_alerts)
+      nowcast, _, _ = cached('nowcast', NOWCAST_TTL, load_nowcast)
       body = {
         'gauge': gauge,
         'weather': weather,
-        'forecast': {**forecast, **alerts},
+        'forecast': {**forecast, **alerts, 'soon': nowcast.get('soon')},
         'fetched': {'gauge': gauge_at, 'weather': weather_at, 'forecast': forecast_at},
         'next': {'gauge': gauge_next, 'weather': weather_next},
       }
