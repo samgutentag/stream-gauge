@@ -285,8 +285,15 @@
   #seq .warn { color: var(--up); }
   #seq .dots { position: absolute; right: 28px; top: 30px; display: flex; gap: 12px; align-items: center; transition: opacity 0.4s; }
   /* The refresh pulse, bottom right, apart from the step dots. */
-  #seq #s-pulse { position: absolute; right: 26px; bottom: 22px; transition: opacity 0.4s; }
-  #seq #s-pulse .pulse { margin: 0; }
+  #seq #s-pulse { position: absolute; right: 16px; bottom: 12px; width: 40px; height: 40px;
+    display: grid; place-items: center; transition: opacity 0.4s; }
+  #seq #s-pulse .pulse { margin: 0; grid-area: 1 / 1; }
+  /* Countdown to the next step: the ring fills clockwise over the step's time. */
+  #s-ring { grid-area: 1 / 1; width: 40px; height: 40px; transform: rotate(-90deg); }
+  #s-ring circle { fill: none; stroke-width: 3.5; }
+  #s-ring .track { stroke: var(--dim); opacity: 0.25; }
+  #s-ring .prog { stroke: var(--text); opacity: 0.7; stroke-linecap: round; stroke-dasharray: 100.6; stroke-dashoffset: 100.6; }
+  @keyframes ring { to { stroke-dashoffset: 0; } }
   #seq.on-radar #s-pulse { opacity: 0; }
   #seq #s-dots i { width: 14px; height: 14px; border-radius: 50%; background: var(--dim); opacity: 0.35; }
   #seq #s-dots i.on { background: var(--text); opacity: 1; }
@@ -372,7 +379,7 @@
     <div class="s-sub" id="s-sub"></div>
   </div>
   <div class="dots" id="s-dots"></div>
-  <span id="s-pulse"></span>
+  <span id="s-pulse"><svg id="s-ring" viewBox="0 0 40 40"><circle class="track" cx="20" cy="20" r="16"/><circle class="prog" id="s-ring-prog" cx="20" cy="20" r="16"/></svg></span>
 </div>
 <div id="wx">
   <div class="pill"><span class="temp"><span id="wx-temp">--</span>°F</span><span class="alert-out"><span class="tag" id="wx-event"></span></span></div><br>
@@ -929,7 +936,13 @@
       } else if (next.id === 'radar' && !hold) mountRadar()
       else dropRadar()
       paint(st, list, changed && !first)
-      setTimeout(advance, (st.id === 'radar' ? RADAR_STEP_S : STEP_S) * 1000)
+      const secs = st.id === 'radar' ? RADAR_STEP_S : STEP_S
+      // Pinned with ?hold there is no next step, so no countdown.
+      const ring = $('s-ring-prog')
+      ring.style.animation = 'none'
+      void ring.getBoundingClientRect()
+      ring.style.animation = hold ? 'none' : `ring ${secs}s linear forwards`
+      setTimeout(advance, secs * 1000)
     }
   }
 
