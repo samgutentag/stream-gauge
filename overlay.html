@@ -302,7 +302,8 @@
   #seq.on-radar .stat, #seq.on-radar .dots { opacity: 0; }
   /* Odometer digits: each digit is a 0 to 9 column that slides to its new value. */
   .roll { display: inline-flex; }
-  .roll .c, .roll .d { display: inline-block; height: 1em; line-height: 1em; overflow: hidden; }
+  /* Clip only top and bottom: bold digits ink past their width, so clipping the sides cut them off. */
+  .roll .c, .roll .d { display: inline-block; height: 1em; line-height: 1em; overflow-x: visible; overflow-y: clip; }
   .roll .d > span { display: flex; flex-direction: column; transition: transform 0.9s cubic-bezier(0.2, 0.8, 0.2, 1); }
   .roll .d > span > span { height: 1em; line-height: 1em; }
   :root.still *, :root.still *::before { transition: none !important; }
