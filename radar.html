@@ -110,6 +110,18 @@
   .strip .mini-scale { width: 140px; height: 8px; border-radius: 4px; background: var(--scale-gradient); }
   .strip .ticks { margin: 0; flex: 1; max-width: 220px; gap: 4px; }
   .strip .ticks span { height: 4px; }
+  .strip .credit { font-size: 13px; }
+  /* ?big: larger strip text for the overlay's stepping card, so it reads on a phone. */
+  html.big .strip { font-size: 24px; padding: 12px 18px; }
+  html.big .strip .label { font-size: 20px; }
+  html.big .strip .credit { font-size: 20px; }
+  html.big .strip b { font-size: 34px; }
+  html.big .strip .mini-scale { width: 160px; height: 10px; border-radius: 5px; }
+  html.big .strip .ticks { max-width: 180px; }
+  html.big .strip .ticks span { height: 6px; }
+  html.big .home .name { font-size: 26px; top: -16px; left: 22px; }
+  html.big .home .dot, html.big .home .ring { width: 16px; height: 16px; }
+  html.big .home .ring { margin: -10px 0 0 -10px; }
 </style>
 </head>
 <body>
@@ -142,7 +154,7 @@
   <div class="strip bottom compact">
     <span class="dim">Light</span><div class="mini-scale"></div><span class="dim">Heavy</span>
     <span class="spacer"></span>
-    <span class="dim" style="font-size: 13px">NOAA · USGS</span>
+    <span class="dim credit">NOAA · USGS</span>
   </div>
 
   <div id="status">Loading radar…</div>
@@ -175,6 +187,7 @@
     view = { k: card.w / w, x, y }
     const root = document.documentElement
     root.classList.add('mini')
+    if (new URLSearchParams(location.search).has('big')) root.classList.add('big')
     root.style.setProperty('--w', `${card.w}px`)
     root.style.setProperty('--h', `${card.h}px`)
     $('map').style.transform = `scale(${view.k}) translate(${-x}px, ${-y}px)`

@@ -251,6 +251,61 @@
   #radar-pop[data-card="1"] { right: 40px; width: 720px; height: 405px; }
   #radar-pop[data-card="2"] { right: 40px; width: 960px; height: 540px; }
   #radar-pop[data-card="3"] { left: 40px; width: 640px; height: 300px; }
+
+  /* Layout c (the default): one card in the top left steps through the readings, with the radar
+     added around storms, so the channel stays clear for phone viewers. Temperature sits in the
+     grass at the lower left, and a flood alert slides out of it with its NWS source. */
+  #seq, #wx { display: none; }
+  :root[data-layout="c"] .bar, :root[data-layout="c"] #forecast, :root[data-layout="c"] #radar-pop { display: none; }
+  :root[data-layout="c"] #seq, :root[data-layout="c"] #wx { display: block; }
+  #seq, #wx .pill, #wx .src {
+    background: var(--panel);
+    border: 1px solid var(--edge);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+    transition: background-color 2s, color 2s, border-color 2s;
+  }
+  #seq { position: absolute; left: 40px; top: 32px; width: 640px; height: 300px; border-radius: 22px; overflow: hidden; }
+  #seq .stat { position: absolute; inset: 0; padding: 24px 34px; transition: opacity 0.4s; }
+  #seq .stat.fade { opacity: 0; }
+  #seq .s-label { font-size: 30px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
+  #seq .s-row { display: flex; align-items: baseline; margin-top: 8px; }
+  #seq .s-num { font-size: 140px; font-weight: 700; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+  #seq .s-num.time { font-size: 100px; }
+  #seq .s-unit { font-size: 52px; font-weight: 600; color: var(--dim); margin-left: 10px; }
+  #seq .s-sub { font-size: 36px; font-weight: 600; color: var(--dim); margin-top: 8px; white-space: nowrap; }
+  #seq .s-sub.old { color: var(--warn); }
+  #seq .water { color: var(--water); }
+  #seq .rain { color: var(--rain); }
+  #seq .warn { color: var(--up); }
+  #seq .dots { position: absolute; right: 28px; top: 30px; display: flex; gap: 12px; align-items: center; transition: opacity 0.4s; }
+  /* The refresh pulse, bottom right, apart from the step dots. */
+  #seq #s-pulse { position: absolute; right: 26px; bottom: 22px; transition: opacity 0.4s; }
+  #seq #s-pulse .pulse { margin: 0; }
+  #seq.on-radar #s-pulse { opacity: 0; }
+  #seq #s-dots i { width: 14px; height: 14px; border-radius: 50%; background: var(--dim); opacity: 0.35; }
+  #seq #s-dots i.on { background: var(--text); opacity: 1; }
+  #seq iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; opacity: 0; transition: opacity 0.6s; }
+  #seq.on-radar iframe { opacity: 1; }
+  #seq.on-radar .stat, #seq.on-radar .dots { opacity: 0; }
+  /* Odometer digits: each digit is a 0 to 9 column that slides to its new value. */
+  .roll { display: inline-flex; }
+  .roll .c, .roll .d { display: inline-block; height: 1em; line-height: 1em; overflow: hidden; }
+  .roll .d > span { display: flex; flex-direction: column; transition: transform 0.9s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .roll .d > span > span { height: 1em; line-height: 1em; }
+  :root.still *, :root.still *::before { transition: none !important; }
+  #wx { position: absolute; left: 40px; bottom: 44px; }
+  #wx .pill { display: inline-flex; align-items: center; border-radius: 16px; padding: 6px 14px; white-space: nowrap; }
+  #wx .temp { font-size: 34px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #wx .alert-out { display: inline-flex; align-items: center; gap: 10px; max-width: 0; overflow: hidden; opacity: 0;
+    transition: max-width 1.2s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.6s, margin 1.2s; }
+  #wx.alerting .alert-out { max-width: 480px; opacity: 1; margin-left: 12px; }
+  #wx .tag { background: #e5332a; color: #fff; font-size: 24px; font-weight: 800; letter-spacing: 0.06em;
+    text-transform: uppercase; padding: 4px 12px; border-radius: 9px; }
+  #wx .until { font-size: 26px; font-weight: 700; }
+  #wx .src { display: inline-block; margin-top: 8px; border-radius: 12px; padding: 4px 12px; font-size: 24px; font-weight: 600;
+    color: var(--dim); opacity: 0; transition: opacity 0.6s 0.8s, background-color 2s, color 2s, border-color 2s; }
+  #wx .src b { color: var(--text); }
+  #wx.alerting .src { opacity: 1; }
 </style>
 </head>
 <body>
@@ -304,6 +359,20 @@
   <div class="minor" id="fc_next">--</div>
 </div>
 
+<div id="seq">
+  <div class="stat" id="s-stat">
+    <div class="s-label" id="s-label">--</div>
+    <div class="s-row"><span class="s-num roll" id="s-num"></span><span class="s-unit" id="s-unit"></span></div>
+    <div class="s-sub" id="s-sub"></div>
+  </div>
+  <div class="dots" id="s-dots"></div>
+  <span id="s-pulse"></span>
+</div>
+<div id="wx">
+  <div class="pill"><span class="temp"><span id="wx-temp">--</span>°F</span><span class="alert-out"><span class="tag" id="wx-event"></span><span class="until" id="wx-until"></span></span></div><br>
+  <div class="src">Source: NWS · <b>weather.gov/lox</b></div>
+</div>
+
 <div id="radar-pop" hidden><iframe id="radar-frame" title="Rain radar" scrolling="no"></iframe></div>
 <script src="/sun.js"></script>
 <script>
@@ -354,6 +423,8 @@
       <circle cx="${x(last).toFixed(1)}" cy="${y(last).toFixed(1)}" r="4" style="fill: var(--text)"/>`
   }
 
+  // Latest readings for layout c, filled in by the render functions below.
+  const vals = {}
   let gaugeWarn = ''
   let wxWarn = ''
   // Minutes before a cell is marked old. USGS posts gauge readings every 15 min,
@@ -386,6 +457,10 @@
       : `Level ${rate > 1 ? 'rising fast' : rate > 0 ? 'rising' : 'falling'} ${Math.abs(rate).toFixed(2)} ft/hr`
 
     const age = last ? ageMinutes(last.t) : null
+    vals.level = last ? $('rise').textContent : null
+    vals.levelSub = rate == null ? '' : dir === 'steady' ? 'Steady'
+      : `${rate > 0 ? '▲ Rising' : '▼ Falling'} ${Math.abs(rate).toFixed(2)} ft/hr`
+    vals.levelOld = age != null && age > STALE_MIN.gauge ? `data ${ageText(age)} old` : ''
     markOld(['.cell.gauge'], age, STALE_MIN.gauge)
     if (age != null && age > STALE_MIN.gauge) gaugeWarn = ` · gauge data ${ageText(age)} old`
     drawChart('chart-gauge', stage, { color: '--water', minSpan: 0.2, baseline: GAUGE_BASELINE_FT })
@@ -398,6 +473,14 @@
     markOld(['.cell.rain', '.cell.temp', '.cell.wind'], age, STALE_MIN.weather)
     wxWarn = age != null && age > STALE_MIN.weather ? ` · weather data ${ageText(age)} old` : ''
     storm.rainNow = w?.error ? 0 : Number(w?.rain_rate) || 0
+    storm.rainEvent = w?.error ? 0 : Number(w?.rain_event) || 0
+    // NWS intensity words: light under 0.10 in/hr, moderate to 0.30, heavy above.
+    const r = storm.rainNow
+    vals.rain = fmt(w?.rain_rate, 2)
+    vals.rainWord = w?.error ? 'station offline' : r === 0 ? 'Not raining' : r < 0.1 ? 'Light rain' : r <= 0.3 ? 'Moderate rain' : 'Heavy rain'
+    vals.total = fmt(w?.rain_event, 2)
+    vals.temp = fmt(w?.temp, 0)
+    vals.wxOld = age != null && age > STALE_MIN.weather ? `data ${ageText(age)} old` : ''
     const hist = w?.history || {}
     drawChart('chart-rate', hist.rain_rate, { color: '--rain', zero: true, minSpan: 0.1 })
     drawChart('chart-storm', hist.rain_event, { color: '--rain', zero: true, minSpan: 0.25 })
@@ -430,7 +513,7 @@
       box.style.letterSpacing = '0.02em'
     }
   }
-  const storm = { rainNow: 0, rainSoon: 0, heavySoon: false, alert: false }
+  const storm = { rainNow: 0, rainSoon: 0, rain48: 0, rainEvent: 0, heavySoon: false, alert: false }
   const radarMode = () => {
     if (storm.heavySoon || storm.rainNow >= RADAR_HEAVY_RATE) return 'rush'
     if (storm.rainNow > 0 || storm.alert || storm.rainSoon >= RADAR_WATCH_IN) return 'watch'
@@ -492,12 +575,17 @@
     }, 0)
     const next24 = rainUntil(end)
     storm.rainSoon = rainUntil(now + RADAR_WATCH_HR * 3.6e6)
+    storm.rain48 = rainUntil(now + 2 * DAY_MS)
+    vals.more = blocks.length ? rainUntil(Infinity) : null
+    vals.next24 = blocks.length ? next24 : null
     $('fc_24').textContent = blocks.length ? next24.toFixed(2) : '--'
 
     const heavy = blocks.filter((b) => b.in >= HEAVY_IN)
     storm.heavySoon = heavy.some((b) => b.t - now < RADAR_RUSH_HR * 3.6e6)
     storm.alert = (f?.alerts || []).length > 0
     const peak = heavy.reduce((a, b) => (!a || b.in > a.in ? b : a), null)
+    vals.heavy = heavy[0] || null
+    vals.peak = peak
     if (!blocks.length) $('fc_next').textContent = 'forecast unavailable'
     else if (!peak) $('fc_next').textContent = 'No heavy rain in the next 3 days'
     else {
@@ -507,6 +595,7 @@
     }
 
     const alert = (f?.alerts || [])[0]
+    vals.alert = alert || null
     const box = $('fc_alert')
     box.hidden = !alert
     if (alert) {
@@ -555,6 +644,7 @@
       renderGauge(data.gauge)
       renderWeather(data.weather)
       renderForecast(data.forecast)
+      refreshSeq()
       const f = data.fetched
       const n = data.next
       const wxDown = !!data.weather?.error
@@ -592,7 +682,9 @@
 
   // Layouts: a puts the forecast in its own tile, lower left. b moves it into the top bar
   // between rain rate and storm total, and stacks temperature and wind.
-  const layout = new URLSearchParams(location.search).get('layout') === 'a' ? 'a' : 'b'
+  // c is the default: one stepping card top left, temperature and alerts lower left.
+  const layoutParam = new URLSearchParams(location.search).get('layout')
+  const layout = ['a', 'b'].includes(layoutParam) ? layoutParam : 'c'
   document.documentElement.dataset.layout = layout
   if (layout === 'b') {
     const tile = $('forecast')
@@ -624,7 +716,8 @@
   // Radar pop-up. ?radar=1, 2 or 3 picks the card (see CARDS in radar.html), ?radar=off hides
   // it, and ?radar_test keeps it on screen for lining things up.
   const params = new URLSearchParams(location.search)
-  const radarCard = ['1', '2', '3'].includes(params.get('radar')) ? params.get('radar')
+  const radarCard = layout === 'c' ? null
+    : ['1', '2', '3'].includes(params.get('radar')) ? params.get('radar')
     : params.get('radar') === 'off' ? null : RADAR_DEFAULT_CARD
   if (radarCard) {
     const pop = $('radar-pop'), frame = $('radar-frame')
@@ -650,6 +743,122 @@
         show()
         setTimeout(() => pop.classList.remove('show'), RADAR_SHOW_S * 1000)
       }, 15000)
+    }
+  }
+
+  // Layout c sequence. Each reading shows for STEP_S; the radar shows for RADAR_STEP_S so its
+  // hour of frames can play through. The radar joins the steps around storms, leaning toward
+  // showing it: any alert, any rain falling or fallen this storm, or rain due in 48 hours.
+  // ?hold=level|rain|storm|heavy|radar pins one step for lining things up; ?radar=off drops the radar.
+  // ?still turns off the animations, for screenshots.
+  const STEP_S = 8
+  const RADAR_STEP_S = 20
+  const radarInSeq = () => radarMode() !== 'off' || storm.rainEvent > 0 || storm.rain48 >= 0.01
+
+  // Rolls each digit from what was there before to the new value, odometer style.
+  const roll = (el, text) => {
+    if (el.dataset.text === text) return
+    const old = el.dataset.text || ''
+    el.dataset.text = text
+    const off = old.length - text.length
+    const col = [...'0123456789'].map((n) => `<span>${n}</span>`).join('')
+    el.innerHTML = [...text].map((ch, i) => {
+      if (!/\d/.test(ch)) return `<span class="c">${ch === ' ' ? '&nbsp;' : ch}</span>`
+      const was = old[i + off]
+      const from = /\d/.test(was || '') ? Number(was) : 0
+      return `<span class="d"><span data-to="${ch}" style="transform: translateY(-${from}em)">${col}</span></span>`
+    }).join('')
+    void el.offsetWidth
+    el.querySelectorAll('.d > span').forEach((s, i) => {
+      s.style.transitionDelay = `${i * 60}ms`
+      s.style.transform = `translateY(-${s.dataset.to}em)`
+    })
+  }
+
+  const seqSteps = (withRadar) => {
+    const more = vals.more == null ? 'forecast unavailable'
+      : vals.more >= 0.05 ? `~${vals.more.toFixed(1)} in more forecast` : 'No more rain forecast'
+    const now = Date.now()
+    const heavy = vals.heavy
+      ? { id: 'heavy', label: 'Heavy rain', num: vals.heavy.t <= now ? 'Now' : `${dayOf(vals.heavy.t)} ${hourOf(vals.heavy.t)}`,
+          unit: '', cls: 'warn', time: true, sub: vals.peak ? `peak ${dayOf(vals.peak.t)} ${hourOf(vals.peak.t)}, ${vals.peak.in.toFixed(2)} in` : '' }
+      : { id: 'heavy', label: 'Next 24 hours', num: vals.next24 == null ? '--' : vals.next24.toFixed(2), unit: 'in', cls: 'rain',
+          sub: vals.next24 == null ? 'forecast unavailable' : 'No heavy rain in 3 days' }
+    const list = [
+      { id: 'level', label: 'Downstream gauge', num: vals.level ?? '--', unit: 'ft', cls: 'water', sub: vals.levelSub, old: vals.levelOld },
+      { id: 'rain', label: 'Rain now', num: vals.rain ?? '--', unit: 'in/hr', cls: 'rain', sub: vals.rainWord, old: vals.wxOld },
+      { id: 'storm', label: 'Storm so far', num: vals.total ?? '--', unit: 'in', cls: 'rain', sub: more, old: vals.wxOld },
+      heavy,
+    ]
+    if (withRadar) list.push({ id: 'radar' })
+    return list
+  }
+
+  const renderWx = () => {
+    $('wx-temp').textContent = vals.temp ?? '--'
+    const a = vals.alert
+    $('wx').classList.toggle('alerting', !!a)
+    if (a) {
+      $('wx-event').textContent = a.event
+      $('wx-until').textContent = a.ends ? `until ${dayOf(a.ends)} ${hourOf(a.ends)}` : ''
+    }
+  }
+
+  let seqId = null
+  let refreshSeq = () => {}
+  if (layout === 'c') {
+    const seq = $('seq')
+    $('s-pulse').append($('pulse'))
+    let radarFrame = null
+    if (params.get('radar') !== 'off') {
+      radarFrame = document.createElement('iframe')
+      radarFrame.title = 'Rain radar'
+      radarFrame.scrolling = 'no'
+      radarFrame.src = '/radar?card=3&big'
+      seq.append(radarFrame)
+    }
+    const hold = params.get('hold')
+    if (params.has('still')) document.documentElement.classList.add('still')
+    const withRadar = () => !!radarFrame && (hold === 'radar' || radarInSeq())
+
+    const paint = (st, list, fade) => {
+      $('s-dots').innerHTML = list.map((x) => `<i class="${x.id === st.id ? 'on' : ''}"></i>`).join('')
+      seq.classList.toggle('on-radar', st.id === 'radar')
+      if (st.id === 'radar') return
+      const num = $('s-num')
+      num.className = `s-num roll ${st.cls}${st.time ? ' time' : ''}`
+      roll(num, st.num)
+      const text = () => {
+        $('s-label').textContent = st.label
+        $('s-unit').textContent = st.unit
+        $('s-sub').textContent = st.old || st.sub || ''
+        $('s-sub').classList.toggle('old', !!st.old)
+      }
+      if (!fade) { text(); return }
+      $('s-stat').classList.add('fade')
+      setTimeout(() => { text(); $('s-stat').classList.remove('fade') }, 400)
+    }
+
+    // New data while a step is up: roll its number to the new value, keep everything else.
+    refreshSeq = () => {
+      renderWx()
+      // The first step goes up as soon as there is data to show.
+      if (seqId == null) { advance(); return }
+      const list = seqSteps(withRadar())
+      const st = list.find((x) => x.id === seqId)
+      if (st) paint(st, list, false)
+    }
+
+    const advance = () => {
+      const list = seqSteps(withRadar())
+      const at = list.findIndex((x) => x.id === seqId)
+      const st = hold ? (list.find((x) => x.id === hold) || list[0]) : list[(at + 1) % list.length]
+      const changed = st.id !== seqId
+      const first = seqId == null
+      seqId = st.id
+      if (st.id === 'radar' && changed) radarFrame.contentWindow?.postMessage('restart', location.origin)
+      paint(st, list, changed && !first)
+      setTimeout(advance, (st.id === 'radar' ? RADAR_STEP_S : STEP_S) * 1000)
     }
   }
 
