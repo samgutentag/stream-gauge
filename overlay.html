@@ -902,7 +902,15 @@
     const dropRadar = () => {
       radarFrame?.remove()
       radarFrame = null
+      radarOk = null
     }
+    // null until the radar page reports, then whether it has frames to play. Only a page that
+    // has said it has nothing gets skipped; one still loading gets its step.
+    let radarOk = null
+    window.addEventListener('message', (e) => {
+      if (e.origin !== location.origin || !radarFrame || e.source !== radarFrame.contentWindow) return
+      if (typeof e.data?.radar === 'boolean') radarOk = e.data.radar
+    })
     const hold = params.get('hold')
     if (params.has('still')) document.documentElement.classList.add('still')
     const withRadar = () => radarOn && (hold === 'radar' || radarInSeq())
@@ -939,7 +947,9 @@
     const advance = () => {
       const list = seqSteps(withRadar())
       const at = list.findIndex((x) => x.id === seqId)
-      const st = hold ? (list.find((x) => x.id === hold) || list[0]) : list[(at + 1) % list.length]
+      let st = hold ? (list.find((x) => x.id === hold) || list[0]) : list[(at + 1) % list.length]
+      // Radar down: go straight on to the next reading.
+      if (st.id === 'radar' && radarOk === false && hold !== 'radar') st = list[(list.indexOf(st) + 1) % list.length]
       const changed = st.id !== seqId
       const first = seqId == null
       seqId = st.id

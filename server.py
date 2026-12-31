@@ -237,7 +237,17 @@ def load_weather():
     if not s:
       continue
     try:
-      out['history'][key] = load_history(s['entity_id'], how)
+      if key == 'rain_event':
+        rows = fetch_history_rows(s['entity_id'], time.time() - STORM_LOOKBACK_DAYS * 86400)
+        if out['rain_event'] is not None:
+          rows.append((time.time(), out['rain_event']))
+        rows, offset = stitch_storm(rows)
+        if out['rain_event'] is not None:
+          out['rain_event_station'] = out['rain_event']
+          out['rain_event'] = rows[-1][1]
+        out['history'][key] = load_history(s['entity_id'], how, rows)
+      else:
+        out['history'][key] = load_history(s['entity_id'], how)
     except Exception as e:
       log(f'history for {key} failed: {e}')
 
@@ -255,6 +265,33 @@ def load_weather():
   return out
 
 
+# The station's Event Rain is meant to reset only after 24 dry hours, but it resets after
+# much shorter breaks, and on Dec 29 it dropped from 1.27 to 0 mid-downpour. The total only
+# ever climbs, so any drop with rain in the 24 hours before it carries the old total forward.
+STORM_LOOKBACK_DAYS = 7
+STORM_DRY_SECS = 86400
+
+
+def stitch_storm(rows):
+  """[(epoch, value)] with mid-storm resets of the station's event total joined back up."""
+  out, offset, prev, last_rise = [], 0.0, None, None
+  for epoch, v in rows:
+    # 24 dry hours end the storm, so nothing carries into the next one.
+    if last_rise is not None and epoch - last_rise >= STORM_DRY_SECS:
+      offset = 0.0
+    if prev is not None:
+      if v < prev:
+        if last_rise is not None and epoch - last_rise < STORM_DRY_SECS:
+          offset += prev
+        else:
+          offset = 0.0
+      if v > prev:
+        last_rise = epoch
+    prev = v
+    out.append((epoch, round(v + offset, 3)))
+  return out, offset
+
+
 def local_midnight():
   now = time.localtime()
   return time.mktime((now.tm_year, now.tm_mon, now.tm_mday, 0, 0, 0, 0, 0, -1))
@@ -263,9 +300,11 @@ def local_midnight():
 def fetch_history_rows(entity_id, since):
   """[(epoch, value)] for one HA entity since an epoch time, numeric states only."""
   start = time.strftime('%Y-%m-%dT%H:%M:%S+00:00', time.gmtime(since))
+  # Without end_time HA returns only the first day after start.
+  end = urllib.parse.quote(time.strftime('%Y-%m-%dT%H:%M:%S+00:00', time.gmtime(time.time() + 60)))
   url = (
     f'{HA_URL}/api/history/period/{start}'
-    f'?filter_entity_id={entity_id}&minimal_response&no_attributes'
+    f'?filter_entity_id={entity_id}&end_time={end}&minimal_response&no_attributes'
   )
   raw = fetch_json(url, headers=ha_headers(), timeout=20)
   out = []
@@ -280,9 +319,14 @@ def fetch_history_rows(entity_id, since):
   return out
 
 
-def load_history(entity_id, how):
+def load_history(entity_id, how, rows=None):
+  if rows is None:
+    rows = fetch_history_rows(entity_id, time.time() - 86400)
+  since = time.time() - 86400
   buckets = {}
-  for epoch, v in fetch_history_rows(entity_id, time.time() - 86400):
+  for epoch, v in rows:
+    if epoch < since:
+      continue
     b = int(epoch // BUCKET_SECS) * BUCKET_SECS
     if how == 'max':
       buckets[b] = max(buckets.get(b, v), v)
@@ -474,7 +518,7 @@ def basemap(name):
 
 LOG_DIR = ROOT / '.cache' / 'log'
 LOG_SECS = 60
-LOG_FIELDS = (*WEATHER_SENSORS, 'temp_low', 'temp_high', 'camera', 'reported')
+LOG_FIELDS = (*WEATHER_SENSORS, 'rain_event_station', 'temp_low', 'temp_high', 'camera', 'reported')
 
 
 def epoch(iso):
