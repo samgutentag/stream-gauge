@@ -77,6 +77,7 @@ CAMERA_DAY_NIGHT = os.environ.get('CAMERA_DAY_NIGHT', 'Creek Camera Day night st
 CAMERA_ENTITY = os.environ.get('CAMERA_ENTITY', 'camera.creek_camera')
 
 _cache = {}
+_failed = {}
 _lock = threading.Lock()
 CACHE_FILE = ROOT / '.cache' / 'last_good.json'
 # Bump when the shape of cached data changes, so an old file is ignored instead of served.
@@ -146,20 +147,28 @@ def cached(key, ttl, fn):
   now = time.time()
   with _lock:
     hit = _cache.get(key)
+    failed = _failed.get(key)
   if hit and now - hit['at'] < ttl:
     return hit['data'], hit['at'], hit['at'] + ttl
+  # After a failure, wait before asking again. Without this every overlay poll (every 5 s)
+  # retried every dead source, and an outage that times out instead of failing fast stacked
+  # up minutes of blocked requests.
+  if failed and now < failed['retry']:
+    return failed['data'], hit and hit['at'], failed['retry']
   try:
     data = fn()
     with _lock:
       _cache[key] = {'at': now, 'data': data}
+      _failed.pop(key, None)
     save_cache()
     return data, now, now + ttl
   except Exception as e:
     log(f'{key} fetch failed: {e}')
-    retry = now + min(ttl, 30)
-    if hit:
-      return {**hit['data'], 'stale': True, 'error': str(e)}, hit['at'], retry
-    return {'error': str(e)}, None, retry
+    retry = time.time() + min(ttl, 30)
+    data = {**hit['data'], 'stale': True, 'error': str(e)} if hit else {'error': str(e)}
+    with _lock:
+      _failed[key] = {'retry': retry, 'data': data}
+    return data, hit and hit['at'], retry
 
 
 def load_usgs_ogc():
@@ -355,11 +364,13 @@ def load_nowcast():
   """Expected rain in each 15-minute slot over the next 2 hours, starting with the current one."""
   lat, lon = NWS_POINT.split(',')
   raw = fetch_json('https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lon
-                   + '&minutely_15=precipitation&forecast_minutely_15=12&precipitation_unit=inch'
+                   + '&minutely_15=precipitation&forecast_minutely_15=16&precipitation_unit=inch'
                    + '&timeformat=unixtime&timezone=GMT', timeout=20)['minutely_15']
   now = time.time()
-  soon = [{'t': t * 1000, 'in': round(v, 3)} for t, v in zip(raw['time'], raw['precipitation'])
-          if v is not None and t + 900 > now][:NOWCAST_SLOTS]
+  # Open-Meteo stamps each value with the END of its 15 minutes, so 6:15 is 6:00 to 6:15.
+  # 't' here is the slot's start. Extra slots let the overlay keep 2 hours as the cache ages.
+  soon = [{'t': (t - 900) * 1000, 'in': round(v, 3)} for t, v in zip(raw['time'], raw['precipitation'])
+          if v is not None and t > now][:NOWCAST_SLOTS + 4]
   if not soon:
     raise RuntimeError('Open-Meteo has no 15-minute rain for the next 2 hours')
   return {'soon': soon}
