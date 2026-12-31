@@ -597,15 +597,24 @@
 
     const heavy = blocks.filter((b) => b.in >= HEAVY_IN)
     storm.heavySoon = heavy.some((b) => b.t - now < RADAR_RUSH_HR * 3.6e6)
-    storm.alert = (f?.alerts || []).length > 0
     // Layout c's forecast step: the 6-hour block with the hardest average rain, if that is at
     // least moderate (NWS: 0.10 in/hr). A block already under way only counts while it is
     // actually raining, so the card never says "Now" over a dry channel.
-    let soon = f?.soon
+    // Next 2 hours in 15-minute slots. HRRR (via Open-Meteo) misses the steady light rain this
+    // coast gets in a storm: on Dec 30 it called for 0.06 in while the station caught 0.43. So
+    // each slot is at least the NWS block's average for that time. Slots already over are
+    // dropped, and a feed too old to cover most of the 2 hours counts as no feed.
+    let soon = (Array.isArray(f?.soon) ? f.soon : []).filter((x) => x.t + 9e5 > now).slice(0, 8)
     if (params.has('soon_test')) soon = [0, 0, 0.005, 0.015, 0.03, 0.06, 0.09, 0.05].map((v, i) => ({ t: now + i * 9e5, in: v }))
-    vals.soon = Array.isArray(soon) && soon.length ? soon : null
+    else soon = soon.map((x) => {
+      const b = blocks.find((b) => b.t <= x.t && x.t < b.t + b.hours * 3.6e6)
+      return { t: x.t, in: Math.max(x.in, b ? b.in / b.hours / 4 : 0) }
+    })
+    vals.soon = soon.length >= 6 ? soon : null
     vals.soonTotal = vals.soon ? vals.soon.reduce((a, x) => a + x.in, 0) : null
-    const raining = storm.rainNow > 0 || (vals.soonTotal ?? 0) > 0
+    // Only the station and HRRR count as rain falling now; the NWS floor above would say "Now"
+    // for a whole 6-hour block even while it's dry.
+    const raining = storm.rainNow > 0 || (f?.soon || []).some((x) => x.t <= now && now < x.t + 9e5 && x.in > 0)
     vals.hardest = blocks
       .filter((b) => b.in / b.hours >= MODERATE_RATE && (b.t > now || raining))
       .reduce((a, b) => (!a || b.in / b.hours > a.in / a.hours ? b : a), null)
@@ -621,7 +630,10 @@
     // NWS lists alerts in issue order, so a minor Coastal Flood Advisory can sit ahead of a
     // Flood Watch. Show the most severe one.
     const RANK = { Extreme: 4, Severe: 3, Moderate: 2, Minor: 1 }
-    const alert = [...(f?.alerts || [])].sort((x, y) => (RANK[y.severity] || 0) - (RANK[x.severity] || 0))[0]
+    // A stale feed can still hold alerts that have since run out, so drop those here.
+    const alerts = (f?.alerts || []).filter((a) => !a.ends || ms(a.ends) > now)
+    storm.alert = alerts.length > 0
+    const alert = [...alerts].sort((x, y) => (RANK[y.severity] || 0) - (RANK[x.severity] || 0))[0]
     vals.alert = alert || null
     const box = $('fc_alert')
     box.hidden = !alert
@@ -827,7 +839,8 @@
     // Rain now: the word goes up in the label so the line below can hold the next 2 hours.
     const word = vals.rainWord && !['Not raining', 'station offline'].includes(vals.rainWord) ? ` · ${vals.rainWord.split(' ')[0]}` : ''
     const soonText = vals.soonTotal == null ? null
-      : vals.soonTotal < 0.005 ? 'Dry next 2 hrs' : `${vals.soonTotal.toFixed(2)} in next 2 hrs`
+      : vals.soonTotal >= 0.005 ? `${vals.soonTotal.toFixed(2)} in next 2 hrs`
+      : storm.rainNow > 0 ? 'Easing off next 2 hrs' : 'Dry next 2 hrs'
     const list = [
       { id: 'level', label: 'Downstream gauge', num: vals.level ?? '--', unit: 'ft', cls: 'water', sub: vals.levelSub, old: vals.levelOld },
       { id: 'rain', label: `Rain now${word}`, num: vals.rain ?? '--', unit: 'in/hr', cls: 'rain',
