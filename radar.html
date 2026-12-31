@@ -213,6 +213,12 @@
     })
   }
 
+  // Tells the overlay whether there is a loop to show, so it can skip the radar step
+  // instead of putting "Radar unavailable" on stream.
+  function report(ok) {
+    if (window.parent !== window) window.parent.postMessage({ radar: ok }, location.origin)
+  }
+
   async function refresh() {
     let data
     try {
@@ -220,10 +226,12 @@
       data = await res.json()
     } catch (e) {
       statusEl.textContent = 'Radar unavailable'
+      report(frames.length > 0)
       return
     }
     if (!data.times || !data.times.length) {
       if (!frames.length) statusEl.textContent = 'Radar unavailable'
+      report(frames.length > 0)
       return
     }
     placeHome(data.home)
@@ -244,6 +252,7 @@
       if (!next.includes(f)) f.img.remove()
     }
     frames = next
+    report(frames.length > 0)
     if (frames.length) {
       statusEl.textContent = ''
       for (const id of ['ticks', 'c-ticks']) $(id).innerHTML = frames.map(() => '<span></span>').join('')

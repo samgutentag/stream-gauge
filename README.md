@@ -84,7 +84,7 @@ All charts share the same 24-hour window, ending now, so a spike in rain lines u
 - **Chart:** the peak rate in each 10-minute block, so short bursts don't disappear between samples.
 
 **Storm total**
-- **Big number:** the station's Event Rain total. The Ecowitt decides when a storm starts and ends; a new event starts after 24 hours with no rain.
+- **Big number:** the station's Event Rain total. The Ecowitt decides when a storm starts and ends; a new event starts after 24 hours with no rain. The station sometimes resets mid-storm (it did on Dec 29), so a drop that comes within 24 hours of rain carries the earlier total forward. The log keeps the station's own number as `rain_event_station`.
 - **Chart:** the running total, sampled every 10 minutes.
 
 **Temperature**
